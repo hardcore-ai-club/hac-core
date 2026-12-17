@@ -1,0 +1,26 @@
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "hac-core"
+version = "0.1.0"
+description = "MLflow tracking and direct Google Drive artifact sharing for Hardcore AI Club"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["mlflow-skinny>=3.16.1,<4", "python-dotenv>=1.0"]
+
+[project.scripts]
+hac = "hac_core.cli:main"
+
+[project.entry-points."mlflow.request_auth_provider"]
+hac-cloudflare = "hac_core.auth:CloudflareAccessAuthProvider"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.12", "sqlalchemy>=2", "alembic>=1.14"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+extend-select = ["I"]
