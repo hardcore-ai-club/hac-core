@@ -51,7 +51,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="hac")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor", help="Check environment and read access")
-    save = commands.add_parser("save", help="Upload a file to Drive and register it on a run")
+    save = commands.add_parser("save", help="Upload a file or directory to Drive for a run")
     save.add_argument("run_id")
     save.add_argument("path")
     listing = commands.add_parser("list", help="Show Drive references as JSON")
@@ -59,7 +59,7 @@ def main(argv=None) -> int:
     fetch = commands.add_parser("fetch", help="Restore Drive artifacts into a new directory")
     fetch.add_argument("run_id")
     fetch.add_argument("destination")
-    fetch.add_argument("--name", help="Download just this file")
+    fetch.add_argument("--name", help="Download just this file or directory")
     args = parser.parse_args(argv)
 
     try:

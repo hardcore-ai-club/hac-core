@@ -17,7 +17,15 @@ def _run(
 ) -> str:
     try:
         result = subprocess.run(
-            ["rclone", "--ask-password=false", "--interactive=false", command, *args],
+            # Match rclone's Standard encoding so it never translates local path components.
+            [
+                "rclone",
+                "--ask-password=false",
+                "--interactive=false",
+                "--local-encoding=Slash,Ctl,Del,Dot",
+                command,
+                *args,
+            ],
             check=False,
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -108,19 +116,22 @@ def _artifact_id(directory: str, name: str, size: int, sha256: str) -> str | Non
 def upload(
     remote: str,
     folder_id: str,
-    run_id: str,
+    directory: str,
     path: Path,
     size: int,
     sha256: str,
     *,
     expected_id: str | None = None,
 ) -> str:
-    directory = f"{_root(remote, folder_id)}{run_id}/{sha256}"
+    directory = _root(remote, folder_id) + directory
     file_id = _artifact_id(directory, path.name, size, sha256)
     if expected_id is not None and file_id != expected_id:
         raise OSError("Registered Drive file is missing or has a different ID. Check the folder.")
     if file_id is not None:
         return file_id
+    # A directory passed to copyto would upload its entire unvalidated subtree.
+    if not path.is_file() or path.resolve(strict=True) != path:
+        raise ValueError("The upload source changed or became a symlink.")
     _run(
         "copyto",
         "--immutable",

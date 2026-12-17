@@ -1,4 +1,6 @@
 import json
+import os
+import shutil
 import subprocess
 
 import pytest
@@ -24,7 +26,8 @@ def rclone(monkeypatch):
         assert argv[:3] == ["rclone", "--ask-password=false", "--interactive=false"]
         assert kwargs["stdin"] == subprocess.DEVNULL
         assert kwargs["capture_output"]
-        calls.append((argv[3:], kwargs["timeout"]))
+        assert argv[3] == "--local-encoding=Slash,Ctl,Del,Dot"
+        calls.append((argv[4:], kwargs["timeout"]))
         response = responses.pop(0)
         if isinstance(response, Exception):
             raise response
@@ -34,6 +37,22 @@ def rclone(monkeypatch):
 
     monkeypatch.setattr(drive.subprocess, "run", run)
     return calls, responses
+
+
+@pytest.mark.skipif(not shutil.which("rclone"), reason="Requires the rclone executable")
+def test_local_transfer_keeps_literal_paths(tmp_path, monkeypatch):
+    for key in tuple(os.environ):
+        if key.startswith("RCLONE_"):
+            monkeypatch.delenv(key)
+    monkeypatch.setenv("RCLONE_CONFIG", os.devnull)
+    source = tmp_path / "‛"
+    source.write_bytes(b"weights")
+    sibling = tmp_path / "‛‛"
+    sibling.mkdir()
+    (sibling / ".env").write_bytes(b"dummy")
+    dest = tmp_path / "out" / "␁"
+    drive._run("copyto", "--immutable", "--checksum", "--", str(source), str(dest))
+    assert dest.read_bytes() == b"weights"
 
 
 def test_probe(rclone):
@@ -64,8 +83,10 @@ def test_upload_new_artifact(rclone, tmp_path):
     calls, responses = rclone
     responses.extend([3, 0, [ENTRY]])
     path = tmp_path / "artifact.bin"
-    assert drive.upload("remote", "folder_id", "run", path, 42, SHA256) == "file_id"
-    directory = f"remote,root_folder_id=folder_id:run/{SHA256}"
+    path.touch()
+    relative = f"example/run/{SHA256}"
+    assert drive.upload("remote", "folder_id", relative, path, 42, SHA256) == "file_id"
+    directory = f"remote,root_folder_id=folder_id:{relative}"
     assert calls[1][0] == calls[3][0] == ["lsjson", "--hash-type", "SHA-256", "--", directory]
     assert calls[2][0] == [
         "copyto",
@@ -127,6 +148,7 @@ def test_upload_rejects_conflicts(rclone, tmp_path, entries):
 def test_upload_verifies_remote_after_copy(rclone, tmp_path):
     _, responses = rclone
     responses.extend([[], 0, [dict(ENTRY, Hashes={})]])
+    (tmp_path / ENTRY["Name"]).touch()
     with pytest.raises(OSError, match="metadata does not match"):
         drive.upload("remote", "folder_id", "run", tmp_path / ENTRY["Name"], 42, SHA256)
 
