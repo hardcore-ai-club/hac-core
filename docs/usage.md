@@ -35,6 +35,22 @@ hac.save_artifact("model")
 
 このフォルダだけを復元するには `uv run hac fetch RUN_ID restored --name model` を実行します。`restored/model/` の下に元の階層と空フォルダも復元されます。
 
+## 実験ログの自動保存
+
+実験終了後に MLflow で対象の Run を開き、**Artifacts → logs → console.log** を選びます。`hac-core` 0.3.0 以降では、`with hac.start_run(...)` 内の Python の標準出力・標準エラーを端末に表示しながら記録し、終了時にまとめて保存します。例外で終了した場合は、可能な限り Traceback を記録して元の例外を再送出します。
+
+自動保存を無効にするには `capture_logs=False` を指定します。
+
+```python
+with hac.start_run("example-experiment", capture_logs=False) as run:
+    ...
+```
+
+- 直近約 1 MiB を残します。上限を超えたら古い出力と途中で切れた行を省き、先頭に省略を示します。保存に失敗しても警告にとどめ、実験結果を優先します。
+- Cloudflare の認証情報や代表的な認証ヘッダーは保存前にマスクします。検出には限界があり、端末にはそのまま表示されます。秘密情報を出力しないでください。
+- `sys.stdout` と `sys.stderr` をプロセス全体で切り替えるため、同時に実行する実験は 1 プロセスにつき 1 件にしてください。子プロセス、ファイル記述子への直接書き込み、開始前に出力先を固定したロガー、Slurm のシェル出力は対象外です。
+- プロセスが強制終了した場合や、`with` を使わず手動で `mlflow.end_run()` を呼ぶ場合は自動保存されません。
+
 ## API と CLI
 
 既存 Run の再開やネストには `hac.configure()` の後で `mlflow.start_run()` を使います。

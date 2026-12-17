@@ -11,7 +11,7 @@ Windows / Linux で [uv](https://docs.astral.sh/uv/getting-started/installation/
 
 ## 2. プロジェクトへの導入
 
-コンペのプロジェクトに `hac-core` が入っている場合は、プロジェクトのルートで `uv sync` を実行して手順 3 に進みます。
+コンペのプロジェクトに `hac-core` が入っている場合は、プロジェクトのルートで `uv sync` を実行して手順 3 に進みます。既存の `uv.lock` を更新する場合は `uv sync --upgrade-package hac-core` を実行します。
 
 まだ入っていない場合は、プロジェクトのルートで次を実行します。新規プロジェクトなら、先に空のフォルダで `uv init --bare --python 3.12` を実行してください。
 
@@ -95,6 +95,6 @@ Google Drive (rclone, list): OK
 
 MLflow で失敗したら `.env` の場所と共通の認証情報、Drive で失敗したら rclone の接続名、`HAC_DRIVE_FOLDER_ID`、共有権限を確認してください。
 
-実験の記録と Run ID からの復元は[利用ガイド](docs/usage.md)を参照してください。
+`hac-core` 0.3.0 以降では、`with hac.start_run(...)` 内の標準出力・標準エラーを終了時に MLflow の `logs/console.log` へ自動保存します。実験の記録、ログ保存の無効化、Run ID からの復元は[利用ガイド](docs/usage.md)を参照してください。
 
 Google Colab は原則 Google Colab CLI 経由で使います。起動・環境構築・認証情報の受け渡しは今後 `kaggle-template` で扱う予定です。

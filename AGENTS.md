@@ -24,6 +24,8 @@ uv build
 - `HAC_USER` 省略時は OS ユーザー名、`HAC_RCLONE_REMOTE` の既定値は `gdrive`。`HAC_DRIVE_FOLDER_ID` は Drive 保存と `hac doctor` で必須とし、全コンペ共通の親フォルダ `mlflow` を指定してコンペごとの再設定を不要とする。
 - 小容量ファイルとパラメータ・メトリクスは標準 `mlflow`、大容量成果物だけ明示的に Drive へ保存し、サイズ自動振り分けは入れない。
 - `hac.configure()` 後の `mlflow.start_run()` 併用と各公開 API の自動設定読み込みを維持する。`hac.start_run()` の自動タグは `src/hac_core/metadata.py` を基準とし、機微情報（ホスト名・プライベート URL・ローカル絶対パス等）を出さない。
+- `with hac.start_run(...)` は Python の標準出力・標準エラーを通常どおり表示し、終了時に直近約 1 MiB を MLflow の `logs/console.log` に保存する。`capture_logs=False` と `with` を使わない手動実行では収集しない。
+- 保存前に Cloudflare 認証情報や代表的な認証ヘッダーをマスクする。例外時は可能な限り Traceback を含め、保存失敗時は秘密を含まない警告を出して元の実験結果・例外を維持する。
 - `hac.save_artifact(path, *, run_id=None) -> dict` は通常ファイル 1 件またはフォルダ 1 件を `mlflow/<Experiment 名>/<Run ID>/<SHA256>/<名前>/...` へ保存する（Experiment 名は安全な単一の名前）。ハッシュは通常ファイルで内容、フォルダで構成と内容から生成する。
 - 通常ファイルは検証後に MLflow タグへ記録し（新規は `experiment` を含み、旧形式は含まない）、フォルダは各ファイル検証後に目録（相対パス・ID・サイズ・SHA-256）を Drive へ保存してから Run へ 1 件だけ登録する（`type="directory"`、`size_bytes` は合計、`sha256` と `file_id` は目録）。
 - 書きかけは取得対象外とし、失敗時は同じ Run ID と未変更の対象で再実行して検証済みファイルを再送しない。別内容・同名の上書きは禁止し、既存の `Run ID` 直下の旧形式ファイルは移動不要で一覧・復元・同じファイルの再保存を維持する。

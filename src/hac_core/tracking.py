@@ -9,6 +9,7 @@ import mlflow
 from dotenv import dotenv_values
 
 from .auth import bind_access
+from .console import ConsoleRun
 from .metadata import collect_tags
 
 
@@ -18,11 +19,17 @@ class Settings(NamedTuple):
     folder_id: str
 
 
+def _read_env():
+    path = Path.home() / ".config" / "hac-core" / ".env"
+    return dotenv_values(path, interpolate=False) if path.is_file() else {}
+
+
 def configure() -> Settings:
     """Load the user's connection settings for hac-core and native MLflow calls."""
-    path = Path.home() / ".config" / "hac-core" / ".env"
-    values = dotenv_values(path, interpolate=False) if path.is_file() else {}
+    return _configure(_read_env())
 
+
+def _configure(values) -> Settings:
     def value(key: str, default: str = "") -> str:
         return os.getenv(key, values.get(key) or default)
 
@@ -63,13 +70,21 @@ def configure() -> Settings:
     )
 
 
-def start_run(experiment: str, run_name: str | None = None, *, tags: dict[str, str] | None = None):
-    """Start a native MLflow run with experimenter, Git and compute metadata."""
-    settings = configure()
+def start_run(
+    experiment: str,
+    run_name: str | None = None,
+    *,
+    tags: dict[str, str] | None = None,
+    capture_logs: bool = True,
+) -> mlflow.ActiveRun:
+    """Start a tagged MLflow run. In a with block, save console output on exit by default."""
+    values = _read_env()
+    settings = _configure(values)
     if mlflow.active_run() is not None or os.getenv("MLFLOW_RUN_ID"):
         raise ValueError("Use mlflow.start_run directly to resume a run or start a nested run.")
     mlflow.set_experiment(experiment)
     metadata = collect_tags(settings.user)
     # Override MLflow defaults which can include private URLs and absolute script paths.
     metadata.update({"mlflow.source.git.repoURL": "", "mlflow.source.name": "hac-core"})
-    return mlflow.start_run(run_name=run_name, tags=metadata | (tags or {}))
+    run = mlflow.start_run(run_name=run_name, tags=metadata | (tags or {}))
+    return ConsoleRun(run, values) if capture_logs else run
