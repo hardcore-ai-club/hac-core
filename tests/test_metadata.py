@@ -14,7 +14,7 @@ from hac_core import metadata
     ],
 )
 def test_collect_tags(monkeypatch, env, environment, status):
-    for name in ("SLURM_JOB_ID", "COLAB_GPU", "COLAB_RELEASE_TAG"):
+    for name in ("SLURM_JOB_ID", "COLAB_GPU", "COLAB_RELEASE_TAG", "HAC_COMMIT"):
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
@@ -48,6 +48,7 @@ def test_collect_tags(monkeypatch, env, environment, status):
         "mlflow.source.git.commit": "abc123",
         "hac.git.branch": "main",
         "hac.git.dirty": "true" if status else "false",
+        **({"slurm.job_id": "42"} if environment == "slurm" else {}),
     }
 
 
@@ -71,3 +72,44 @@ def test_unavailable_metadata(monkeypatch):
     assert "hac.hac-core.version" not in tags
     assert "hac.gpu.name" not in tags
     assert not any(key.startswith(("hac.git.", "mlflow.source.git.")) for key in tags)
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://user:secret@git.example/club/demo.git?token=hidden",
+        "git@git.example:club/demo.git",
+        "/tmp/demo/",
+        "ssh://git@git.example:2222/club/demo.git",
+    ],
+)
+def test_experiment_name(isolated, monkeypatch, tmp_path, origin):
+    monkeypatch.setattr(metadata, "_command", lambda *args: None)
+    assert metadata.experiment_name() == tmp_path.name
+    monkeypatch.setattr(metadata, "_command", lambda *args: origin)
+    assert metadata.experiment_name() == "demo"
+    monkeypatch.setenv("HAC_EXPERIMENT", "team")
+    assert metadata.experiment_name() == "team"
+
+
+def test_default_and_explicit_experiments(isolated, monkeypatch):
+    import mlflow
+
+    import hac_core as hac
+
+    monkeypatch.setenv("HAC_EXPERIMENT", "demo")
+    monkeypatch.setenv("HAC_COMMIT", "c" * 40)
+    monkeypatch.delenv("SLURM_JOB_ID", raising=False)
+    with hac.start_run(run_name="baseline") as run:
+        assert mlflow.get_experiment(run.info.experiment_id).name == "demo"
+        assert run.info.run_name == "baseline"
+        tags = mlflow.get_run(run.info.run_id).data.tags
+        assert tags["hac.git.commit"] == tags["mlflow.source.git.commit"] == "c" * 40
+        assert tags["hac.environment"] == "colab"
+    monkeypatch.setenv("SLURM_JOB_ID", "42")
+    with hac.start_run("manual", "second", tags={"custom": "yes"}, capture_logs=False) as run:
+        assert mlflow.get_experiment(run.info.experiment_id).name == "manual"
+        tags = mlflow.get_run(run.info.run_id).data.tags
+        assert tags["slurm.job_id"] == "42"
+        assert tags["custom"] == "yes"
+        assert tags["hac.environment"] == "slurm"

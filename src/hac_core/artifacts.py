@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 import mlflow
 
-from . import drive
+from . import drive, receipts
 from .tracking import configure
 
 _PREFIX = "hac.drive.v1."
@@ -28,6 +28,18 @@ _CREDENTIALS = {
 }
 
 
+def _credential(name: str) -> bool:
+    name = name.casefold()
+    return (
+        name in _CREDENTIALS
+        or bool(re.fullmatch(r"(credentials|client_secret|service-account).*\.json", name))
+        or name.startswith(
+            ("access_token", "rclone.conf", "credentials.", "credentials-", "credentials_")
+        )
+        or name.endswith((".pem", ".key", ".p12", ".pfx"))
+    )
+
+
 def _validate_name(name: str) -> None:
     if (
         not isinstance(name, str)
@@ -40,12 +52,7 @@ def _validate_name(name: str) -> None:
             r"con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³]",
             name.partition(".")[0].rstrip().casefold(),
         )
-        or name.casefold() in _CREDENTIALS
-        or re.fullmatch(r"credentials.*\.json", name.casefold())
-        or name.casefold().startswith(
-            ("access_token", "rclone.conf", "credentials.", "credentials-", "credentials_")
-        )
-        or name.casefold().endswith((".pem", ".key", ".p12", ".pfx"))
+        or _credential(name)
     ):
         raise ValueError("Expected a portable filename without hidden or credential files.")
 
@@ -178,7 +185,7 @@ def _read_manifest(remote: str, ref: dict, path: Path) -> list[dict]:
     return manifest["entries"]
 
 
-def _save_directory(settings, base: str, path: Path, existing: dict | None) -> dict:
+def _save_directory(settings, base: str, path: Path, existing: dict | None) -> tuple[dict, list]:
     entries = list(_scan(path, path))
     manifest = {"name": path.name, "entries": entries}
     # The retry path depends on the local snapshot, before Drive assigns file IDs.
@@ -225,7 +232,7 @@ def _save_directory(settings, base: str, path: Path, existing: dict | None) -> d
         "sha256": digest,
         "manifest_bytes": size,
         "size_bytes": sum(item.get("size_bytes", 0) for item in entries),
-    }
+    }, [{"path": ""}, *entries]
 
 
 def save_artifact(path: str | Path, *, run_id: str | None = None) -> dict:
@@ -234,6 +241,15 @@ def save_artifact(path: str | Path, *, run_id: str | None = None) -> dict:
     _validate_name(path.name)
     # rclone cleans '..' lexically, which can select a different file after a symlink.
     path = path.parent.resolve(strict=True) / path.name
+    with receipts.recording(path) as record:
+        reference, entries = _save(path, run_id)
+        if record:
+            # Use only the verified upload snapshot, never a later scan.
+            json.dump({str(path / item["path"]): item.get("sha256") for item in entries}, record)
+        return reference
+
+
+def _save(path: Path, run_id: str | None):
     folder = _is_directory(path)
     if run_id is None:
         run = mlflow.active_run()
@@ -261,7 +277,7 @@ def save_artifact(path: str | Path, *, run_id: str | None = None) -> dict:
         _validate_name(experiment)
     base = f"{experiment}/{run_id}" if experiment else run_id
     if folder:
-        reference = _save_directory(settings, base, path, existing)
+        reference, entries = _save_directory(settings, base, path, existing)
     else:
         size, digest = path.stat().st_size, _digest(path)
         if existing and (existing["size_bytes"], existing["sha256"]) != (size, digest):
@@ -276,8 +292,13 @@ def save_artifact(path: str | Path, *, run_id: str | None = None) -> dict:
             expected_id=existing["file_id"] if existing else None,
         )
         reference = {"file_id": file_id, "size_bytes": size, "sha256": digest}
-    if existing:
-        return existing
+        entries = [{"path": "", "sha256": digest}]
+    if not existing:
+        _register(client, run_id, reference, path, experiment, folder)
+    return existing or reference, entries
+
+
+def _register(client, run_id, reference, path, experiment, folder):
     file_id = reference["file_id"]
     reference.update(
         name=path.name, experiment=experiment, url=f"https://drive.google.com/open?id={file_id}"
@@ -292,7 +313,6 @@ def save_artifact(path: str | Path, *, run_id: str | None = None) -> dict:
             f"Drive upload verified, MLflow registration unconfirmed. Retry hac save {run_id} "
             "with the same file."
         ) from exc
-    return reference
 
 
 def fetch_artifacts(run_id: str, destination: str | Path, *, name: str | None = None) -> Path:

@@ -1,0 +1,195 @@
+import argparse
+import io
+import json
+import os
+import signal
+import subprocess
+import tarfile
+from pathlib import Path
+
+import pytest
+
+from hac_core import _colab_run, colab
+
+SCRIPT = Path("experiments/example/run.py")
+ARGS = ["", "spaces ' and $shell;\ncharacters", "--hac"]
+COMMIT = "a" * 40
+
+
+def archive_with(name, kind=tarfile.REGTYPE):
+    output = io.BytesIO()
+    with tarfile.open(fileobj=output, mode="w:gz") as archive:
+        if name != "project/other.py" and name != f"project/{SCRIPT}":
+            archive.addfile(tarfile.TarInfo(f"project/{SCRIPT}"))
+        entry = tarfile.TarInfo(name)
+        entry.type = kind
+        archive.addfile(entry)
+    return output.getvalue()
+
+
+@pytest.mark.parametrize(
+    "name, kind",
+    [
+        ("project/../run.py", tarfile.REGTYPE),
+        ("/project/run.py", tarfile.REGTYPE),
+        (f"project/{SCRIPT}", tarfile.SYMTYPE),
+        ("project/other.py", tarfile.REGTYPE),
+        ("project/.env", tarfile.REGTYPE),
+        ("project/client_secret_2.json", tarfile.REGTYPE),
+    ],
+)
+def test_archive_rejects_unsafe_or_missing_script(monkeypatch, name, kind):
+    monkeypatch.setattr(
+        colab, "command", lambda *a, **kw: argparse.Namespace(stdout=archive_with(name, kind))
+    )
+    with pytest.raises(ValueError):
+        colab.project_archive(COMMIT, SCRIPT)
+
+
+@pytest.mark.skipif(not hasattr(signal, "pthread_sigmask"), reason="POSIX signals required")
+@pytest.mark.parametrize("failure", [None, "new", "archive", "interrupt", "stop"])
+def test_launcher(monkeypatch, capsys, failure):
+    monkeypatch.setenv("PYTHONPATH", ".")
+    archive = archive_with(f"project/{SCRIPT}")
+    calls = []
+
+    def run(argv, **kwargs):
+        stdout = None
+        status = 0
+        if argv[0] == "git":
+            stdout = COMMIT + "\n\n" if argv[1] == "rev-parse" else archive
+        elif argv[0] == "colab":
+            step = argv[3]
+            if step == "ssh":
+                assert Path(kwargs["cwd"]) == Path(argv[7]).parent
+                assert kwargs["env"]["PYTHONSAFEPATH"] == "1"
+                assert "PYTHONPATH" not in kwargs["env"]
+                step = "archive" if argv[9] == "tar" else "train"
+            calls.append((step, argv, kwargs.get("input")))
+            if step == "train" and failure == "interrupt":
+                raise KeyboardInterrupt
+            if step == failure or step == "train" and failure is None:
+                status = 17
+        return subprocess.CompletedProcess(argv, status, stdout)
+
+    monkeypatch.setattr(colab.metadata, "experiment_name", lambda: "example", raising=False)
+    monkeypatch.setattr(colab, "credentials", lambda: {"env": {"KEY": "dummy-secret"}})
+    monkeypatch.setattr(subprocess, "run", run)
+    args = argparse.Namespace(gpu=None, auth="adc", hac=True, data=None, script=SCRIPT, args=ARGS)
+    if failure in ("new", "archive"):
+        with pytest.raises(RuntimeError, match="exit 17"):
+            colab.run(args)
+    elif failure == "interrupt":
+        with pytest.raises(KeyboardInterrupt):
+            colab.run(args)
+    else:
+        assert colab.run(args) == 17
+
+    expected = ["new", "archive", "train", "stop"]
+    if failure in ("new", "archive"):
+        expected = expected[: expected.index(failure) + 1] + ["stop"]
+    assert [step for step, _, _ in calls] == expected
+    assert len({argv[5] for _, argv, _ in calls}) == 1
+    for step, argv, stdin in calls:
+        assert "dummy-secret" not in str(argv)
+        if step == "archive":
+            assert stdin == archive
+        if step == "train":
+            assert all(arg not in argv for arg in ARGS)
+            assert json.loads(stdin)["argv"] == [SCRIPT.as_posix(), *ARGS]
+            assert json.loads(stdin)["env"] == {"KEY": "dummy-secret"}
+    logs = capsys.readouterr()
+    assert "dummy-secret" not in logs.out + logs.err
+    assert ("colab sessions" in logs.err) == (failure == "stop")
+
+
+def test_credentials_only_forward_selected_drive(monkeypatch):
+    monkeypatch.setattr(
+        colab.tracking, "colab_env", lambda: {"HAC_RCLONE_REMOTE": "selected"}, raising=False
+    )
+    config = (
+        "[selected]\ntype = drive\ntoken = dummy-token\nclient_id = client\n"
+        "service_account_file = private.json\n[other]\ntoken = other-token\n"
+    )
+    monkeypatch.setattr(colab, "command", lambda *a, **kw: argparse.Namespace(stdout=config))
+    assert colab.credentials()["rclone"].splitlines() == [
+        "[selected]",
+        "type = drive",
+        "token = dummy-token",
+        "client_id = client",
+        "",
+    ]
+
+
+def test_bootstrap_keeps_kaggle_token_out_of_training(monkeypatch, tmp_path):
+    payload = {
+        "experiment": "example",
+        "commit": COMMIT,
+        "data": "raw",
+        "kaggle_token": "dummy-kaggle",
+        "env": {"CF_ACCESS_CLIENT_SECRET": "dummy-secret"},
+        "rclone": "[selected]\ntype = drive\ntoken = dummy-token\n",
+        "argv": [SCRIPT.as_posix(), *ARGS],
+    }
+    monkeypatch.setattr(_colab_run.sys, "stdin", io.StringIO(json.dumps(payload)))
+    monkeypatch.setattr(os, "chdir", lambda path: None)
+    monkeypatch.setattr(_colab_run, "install_rclone", lambda directory: None)
+    monkeypatch.setattr(_colab_run.tempfile, "tempdir", str(tmp_path))
+    calls = []
+
+    def run(argv, **kwargs):
+        if argv[0].startswith(".venv/"):
+            calls.append(argv)
+            env = kwargs["env"]
+            if argv[0].endswith("/hac"):
+                assert env["KAGGLE_API_TOKEN"] == "dummy-kaggle"
+                assert env["DISABLE_COLAB_CACHE"] == "1"
+                assert env.get("CF_ACCESS_CLIENT_SECRET") != "dummy-secret"
+                assert kwargs["stderr"] == kwargs["stdout"] == subprocess.DEVNULL
+            else:
+                assert "KAGGLE_API_TOKEN" not in env
+                assert env["CF_ACCESS_CLIENT_SECRET"] == "dummy-secret"
+                config = Path(env["RCLONE_CONFIG"])
+                assert config.read_text() == payload["rclone"]
+                assert config.stat().st_mode & 0o777 == 0o600
+                return subprocess.CompletedProcess(argv, 12)
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert _colab_run.main() == 12
+    assert calls == [
+        [".venv/bin/hac", "dataset", "download", "--only", "raw"],
+        [".venv/bin/python", "-u", "--", SCRIPT.as_posix(), *ARGS],
+    ]
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.skipif(not hasattr(signal, "pthread_sigmask"), reason="POSIX signals required")
+def test_pending_interrupt_allows_registration():
+    registered = False
+    with pytest.raises(KeyboardInterrupt), colab.defer_interrupts():
+        signal.raise_signal(signal.SIGINT)
+        registered = True
+    assert registered
+
+
+def test_invalid_committed_dataset_does_not_start_runtime(monkeypatch):
+    from hac_core import datasets
+
+    def run(argv, **kwargs):
+        assert argv[0] == "git"
+        output = {
+            "rev-parse": COMMIT + "\n\n",
+            "archive": archive_with(f"project/{SCRIPT}"),
+            "show": 'raw = "competition"',
+        }
+        if argv[1] == "show":
+            assert argv[-1] == f"{COMMIT}:{datasets.CONFIG}"
+        return subprocess.CompletedProcess(argv, 0, output[argv[1]])
+
+    monkeypatch.setattr(subprocess, "run", run)
+    args = argparse.Namespace(
+        gpu=None, auth="oauth2", hac=False, data="features", script=SCRIPT, args=[]
+    )
+    with pytest.raises(ValueError, match="Unknown or unconfigured"):
+        colab.run(args)

@@ -10,7 +10,7 @@ from dotenv import dotenv_values
 
 from .auth import bind_access
 from .console import ConsoleRun
-from .metadata import collect_tags
+from .metadata import collect_tags, experiment_name
 
 
 class Settings(NamedTuple):
@@ -30,6 +30,19 @@ def configure() -> Settings:
 
 
 def _configure(values) -> Settings:
+    env = _connection(values)
+    mlflow.set_tracking_uri(env["MLFLOW_TRACKING_URI"])
+    return Settings(env["HAC_USER"] or None, env["HAC_RCLONE_REMOTE"], env["HAC_DRIVE_FOLDER_ID"])
+
+
+def colab_env() -> dict[str, str]:
+    env = _connection(_read_env())
+    if not all(env.values()):
+        raise ValueError("Colab --hac requires Cloudflare Access, HAC_USER and Drive settings.")
+    return env
+
+
+def _connection(values) -> dict[str, str]:
     def value(key: str, default: str = "") -> str:
         return os.getenv(key, values.get(key) or default)
 
@@ -62,16 +75,18 @@ def _configure(values) -> Settings:
     ):
         raise ValueError("Set MLFLOW_TRACKING_URI and both CF_ACCESS credentials together.")
     bind_access(uri, client_id, secret)
-    mlflow.set_tracking_uri(uri)
-    return Settings(
-        value("HAC_USER") or None,
-        value("HAC_RCLONE_REMOTE", "gdrive"),
-        value("HAC_DRIVE_FOLDER_ID"),
-    )
+    return {
+        "MLFLOW_TRACKING_URI": uri,
+        "CF_ACCESS_CLIENT_ID": client_id,
+        "CF_ACCESS_CLIENT_SECRET": secret,
+        "HAC_USER": value("HAC_USER"),
+        "HAC_RCLONE_REMOTE": value("HAC_RCLONE_REMOTE", "gdrive"),
+        "HAC_DRIVE_FOLDER_ID": value("HAC_DRIVE_FOLDER_ID"),
+    }
 
 
 def start_run(
-    experiment: str,
+    experiment: str | None = None,
     run_name: str | None = None,
     *,
     tags: dict[str, str] | None = None,
@@ -82,7 +97,7 @@ def start_run(
     settings = _configure(values)
     if mlflow.active_run() is not None or os.getenv("MLFLOW_RUN_ID"):
         raise ValueError("Use mlflow.start_run directly to resume a run or start a nested run.")
-    mlflow.set_experiment(experiment)
+    mlflow.set_experiment(experiment_name() if experiment is None else experiment)
     metadata = collect_tags(settings.user)
     # Override MLflow defaults which can include private URLs and absolute script paths.
     metadata.update({"mlflow.source.git.repoURL": "", "mlflow.source.name": "hac-core"})

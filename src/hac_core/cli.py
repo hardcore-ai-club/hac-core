@@ -1,4 +1,4 @@
-"""Command-line tools for connection checks and sharing artifacts."""
+"""Command-line tools for Kaggle experiments."""
 
 import argparse
 import json
@@ -66,6 +66,29 @@ def main(argv=None) -> int:
     fetch.add_argument("run_id")
     fetch.add_argument("destination")
     fetch.add_argument("--name", help="Download just this file or directory")
+    datasets = commands.add_parser("dataset", help="Manage Kaggle data").add_subparsers(
+        dest="action", required=True
+    )
+    download = datasets.add_parser("download", help="Prepare data from configs/datasets.toml")
+    download.add_argument("--only", default="all", help="Comma-separated groups, e.g. raw,features")
+    upload = datasets.add_parser("upload", help="Create and share a private Kaggle Dataset")
+    upload.add_argument("directory", type=Path, help="Folder containing dataset-metadata.json")
+    mode = upload.add_mutually_exclusive_group()
+    mode.add_argument("-m", "--version-notes", help="Add a version to your private Dataset")
+    mode.add_argument("--share-only", action="store_true", help="Retry sharing without uploading")
+    colab = commands.add_parser("colab", help="Run a Git commit on Google Colab")
+    run = colab.add_subparsers(required=True).add_parser("run")
+    run.add_argument("--gpu", choices=["T4", "L4", "G4", "A100", "H100"])
+    run.add_argument("--auth", choices=["oauth2", "adc"], default="oauth2")
+    run.add_argument("--hac", action="store_true", help="Forward tracking and Drive credentials")
+    run.add_argument("--data", help="Download selected groups or all on the runtime")
+    run.add_argument("script", type=Path)
+    run.add_argument("args", nargs=argparse.REMAINDER)
+    lab = commands.add_parser("lab", help="Manage Slurm working directories").add_subparsers(
+        dest="action", required=True
+    )
+    lab.add_parser("submit", help="Submit a job from the runner checkout")
+    lab.add_parser("cleanup", help="Reclaim completed jobs with verified outputs")
     args = parser.parse_args(argv)
 
     try:
@@ -75,8 +98,32 @@ def main(argv=None) -> int:
             print(json.dumps(list_artifacts(args.run_id)))
         elif args.command == "save":
             print(json.dumps(save_artifact(args.path, run_id=args.run_id)))
-        else:
+        elif args.command == "fetch":
             print(fetch_artifacts(args.run_id, args.destination, name=args.name))
+        elif args.command == "dataset":
+            if args.action == "download":
+                from .datasets import download
+
+                download(args.only)
+            else:
+                from .upload import upload
+
+                upload(args.directory, args.version_notes, args.share_only)
+        elif args.command == "colab":
+            from .colab import run
+
+            return run(args)
+        elif args.command == "lab":
+            from .lab import cleanup, submit
+
+            if os.name != "posix":
+                raise RuntimeError("Run lab commands on the Linux Slurm runner.")
+            if args.action == "submit":
+                submit()
+            else:
+                cleanup()
+    except KeyboardInterrupt:
+        return 130
     except MlflowException:
         print("MLflow request failed. Check the run ID and run hac doctor.", file=sys.stderr)
         return 1

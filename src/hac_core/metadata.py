@@ -3,8 +3,11 @@
 import getpass
 import os
 import platform
+import re
 import subprocess
 from importlib import metadata
+from pathlib import Path
+from urllib.parse import urlsplit
 
 
 def _command(*args: str) -> str | None:
@@ -23,6 +26,22 @@ def _command(*args: str) -> str | None:
         return None
 
 
+def experiment_name() -> str:
+    """Choose a shared name even for renamed checkouts or Git archives."""
+    if name := os.getenv("HAC_EXPERIMENT"):
+        return name
+    origin = _command("git", "--no-optional-locks", "remote", "get-url", "origin")
+    if origin:
+        try:
+            path = urlsplit(origin).path.replace("\\", "/").rstrip("/")
+            repo = path.rsplit("/", 1)[-1].rsplit(":", 1)[-1].removesuffix(".git")
+            if repo not in {"", ".", ".."} and "@" not in repo:
+                return repo
+        except ValueError:
+            pass
+    return Path.cwd().name
+
+
 def collect_tags(user: str | None = None) -> dict[str, str]:
     """Return MLflow tags for the current process and its working tree.
 
@@ -35,9 +54,11 @@ def collect_tags(user: str | None = None) -> dict[str, str]:
             user = "unknown"
 
     environment = "local"
-    if os.environ.get("SLURM_JOB_ID"):
+    job = os.getenv("SLURM_JOB_ID")
+    archived = os.getenv("HAC_COMMIT", "")
+    if job:
         environment = "slurm"
-    elif os.environ.get("COLAB_RELEASE_TAG") or os.environ.get("COLAB_GPU"):
+    elif archived or os.environ.get("COLAB_RELEASE_TAG") or os.environ.get("COLAB_GPU"):
         environment = "colab"
 
     tags = {
@@ -60,6 +81,12 @@ def collect_tags(user: str | None = None) -> dict[str, str]:
     gpu_names = _command("nvidia-smi", "--query-gpu=name", "--format=csv,noheader")
     if gpu_names:
         tags["hac.gpu.name"] = ", ".join(gpu_names.splitlines())
+    if job:
+        tags["slurm.job_id"] = job
+
+    if environment == "colab" and re.fullmatch(r"[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?", archived):
+        tags["hac.git.commit"] = tags["mlflow.source.git.commit"] = archived
+        return tags
 
     git = ("git", "--no-optional-locks")
     commit = _command(*git, "rev-parse", "--verify", "HEAD")

@@ -183,3 +183,24 @@ def test_doctor(monkeypatch, capsys, tmp_path):
     assert main(["doctor"]) == 1
     out, err = capsys.readouterr()
     assert "FAILED" in err and "file-secret" not in out + err
+
+
+def test_colab_only_forwards_validated_settings(monkeypatch):
+    from hac_core.tracking import colab_env
+
+    monkeypatch.setenv("UNRELATED_SECRET", "not-for-the-vm")
+    monkeypatch.setenv("HAC_USER", "override")
+    assert colab_env() == {
+        "HAC_USER": "override",
+        "HAC_DRIVE_FOLDER_ID": "file-folder",
+        "HAC_RCLONE_REMOTE": "file-remote",
+        "MLFLOW_TRACKING_URI": URI,
+        "CF_ACCESS_CLIENT_ID": "file-id",
+        "CF_ACCESS_CLIENT_SECRET": "file-secret",
+    }
+    monkeypatch.setenv("CF_ACCESS_CLIENT_SECRET", "partial")
+    with pytest.raises(ValueError, match="credentials together"):
+        colab_env()
+    monkeypatch.setenv("CF_ACCESS_CLIENT_SECRET", "")
+    with pytest.raises(ValueError, match="Colab"):
+        colab_env()
