@@ -10,6 +10,7 @@ import mlflow
 from mlflow.exceptions import MlflowException
 
 from . import drive, fetch_artifacts, list_artifacts, save_artifact
+from .datasets import kaggle_token
 from .metadata import collect_tags
 from .tracking import configure
 
@@ -25,10 +26,11 @@ def _doctor() -> int:
         f"GPU: {tags.get('hac.gpu.name', 'unavailable')}"
     )
     status = 0
-    if (Path.home() / ".kaggle" / "access_token").is_file():
-        print("Kaggle (token file): OK")
-    else:
-        print("Kaggle: FAILED. Expected ~/.kaggle/access_token.", file=sys.stderr)
+    try:
+        source = kaggle_token()[1]
+        print(f"Kaggle ({source}): OK")
+    except ValueError as error:
+        print(f"Kaggle: FAILED. {error}", file=sys.stderr)
         status = 1
     settings = configure()
     if not mlflow.get_tracking_uri().startswith(("http://", "https://")):

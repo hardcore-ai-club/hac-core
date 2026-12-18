@@ -1,8 +1,5 @@
 import os
-import subprocess
-import sys
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -38,28 +35,22 @@ def test_select_data():
     }
 
 
-def test_short_token(monkeypatch):
-    issue = Mock(return_value=subprocess.CompletedProcess([], 0, "temporary-token\n"))
-    monkeypatch.setattr(subprocess, "run", issue)
-    assert datasets.short_token() == "temporary-token"
-    assert issue.call_args.args[0] == ["kaggle", "auth", "print-access-token", "--expiration", "6h"]
-    assert issue.call_args.kwargs["capture_output"]
-    issue.return_value = subprocess.CompletedProcess([], 1, "private-output", "private-error")
-    with pytest.raises(RuntimeError, match="Could not issue") as failure:
-        datasets.short_token()
-    assert "private" not in str(failure.value)
-
-
 @pytest.fixture
 def hub(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("KAGGLE_API_TOKEN", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    for key in tuple(os.environ):
+        if key.startswith("KAGGLE_"):
+            monkeypatch.delenv(key)
+    import kagglehub
+
     config = Path(datasets.CONFIG)
     config.parent.mkdir()
     config.write_text(f'raw="demo"\n"features/a"="{SOURCE}"', encoding="utf-8")
-    fake = SimpleNamespace(dataset_download=Mock(), competition_download=Mock())
-    monkeypatch.setitem(sys.modules, "kagglehub", fake)
-    return fake
+    monkeypatch.setattr(kagglehub, "competition_download", Mock(side_effect=write_download))
+    monkeypatch.setattr(kagglehub, "dataset_download", Mock(side_effect=write_download))
+    return kagglehub
 
 
 def write_download(source, *, output_dir):
@@ -68,13 +59,39 @@ def write_download(source, *, output_dir):
     (staged / "input").write_text(source, encoding="utf-8")
 
 
+def test_file_only_download_and_offline_reuse(hub, monkeypatch):
+    token = Path.home() / ".kaggle/access_token"
+    token.parent.mkdir()
+    token.write_bytes(b"file-secret\r\n")
+    monkeypatch.setattr(datasets, "short_token", lambda: pytest.fail("No OAuth required"))
+    datasets.download()
+    assert "KAGGLE_API_TOKEN" not in os.environ
+    assert hub.config.get_kaggle_credentials().api_key == "file-secret"
+    token.unlink()
+    datasets.download()
+    hub.competition_download.assert_called_once()
+    hub.dataset_download.assert_called_once()
+
+
+def test_missing_token_stops_before_download(hub):
+    with pytest.raises(ValueError, match="~/.kaggle/access_token"):
+        datasets.download()
+    hub.competition_download.assert_not_called()
+
+
+def test_conflicting_hub_login(hub, monkeypatch):
+    monkeypatch.setenv("KAGGLE_API_TOKEN", "expected")
+    monkeypatch.setattr(hub.config, "get_kaggle_credentials", lambda: Mock(api_key="other"))
+    with pytest.raises(RuntimeError, match="credentials differ"):
+        datasets.download()
+    hub.competition_download.assert_not_called()
+
+
 @pytest.mark.skipif(os.name == "nt", reason="Slurm uses Linux symlinks")
 def test_download_reuses_shared_directories(hub, tmp_path, monkeypatch):
     monkeypatch.setenv("KAGGLE_API_TOKEN", "existing-token")
     issue = Mock()
     monkeypatch.setattr(datasets, "short_token", issue)
-    hub.dataset_download.side_effect = write_download
-    hub.competition_download.side_effect = write_download
     Path("data").mkdir()
     for kind in ("raw", "features"):
         shared = tmp_path / kind
@@ -97,8 +114,8 @@ def test_download_reuses_shared_directories(hub, tmp_path, monkeypatch):
     assert Path("features/a/input").read_text(encoding="utf-8") == SOURCE
 
 
-def test_failed_download_removes_staging_and_token(hub, monkeypatch):
-    monkeypatch.setattr(datasets, "short_token", lambda: "temporary-token")
+def test_failed_download_removes_staging_and_redacts_token(hub, monkeypatch):
+    monkeypatch.setenv("KAGGLE_API_TOKEN", "temporary-token")
 
     def fail(source, *, output_dir):
         assert os.environ["KAGGLE_API_TOKEN"] == "temporary-token"
@@ -110,7 +127,7 @@ def test_failed_download_removes_staging_and_token(hub, monkeypatch):
         datasets.download("raw")
     assert "temporary-token" not in str(failure.value)
     assert not list(Path("data").iterdir())
-    assert "KAGGLE_API_TOKEN" not in os.environ
+    assert os.environ["KAGGLE_API_TOKEN"] == "temporary-token"
 
 
 @pytest.mark.parametrize("matching", [True, False])

@@ -8,8 +8,9 @@ import tarfile
 from pathlib import Path
 
 import pytest
+import requests
 
-from hac_core import _colab_run, colab
+from hac_core import _colab_run, colab, datasets
 
 SCRIPT = Path("experiments/example/run.py")
 ARGS = ["", "spaces ' and $shell;\ncharacters", "--hac"]
@@ -50,6 +51,8 @@ def test_archive_rejects_unsafe_or_missing_script(monkeypatch, name, kind):
 @pytest.mark.parametrize("failure", [None, "new", "archive", "interrupt", "stop"])
 def test_launcher(monkeypatch, capsys, failure):
     monkeypatch.setenv("PYTHONPATH", ".")
+    monkeypatch.setenv("KAGGLE_API_TOKEN", "local-only")
+    monkeypatch.setattr(datasets, "short_token", lambda: pytest.fail("No --data"))
     archive = archive_with(f"project/{SCRIPT}")
     calls = []
 
@@ -59,6 +62,7 @@ def test_launcher(monkeypatch, capsys, failure):
         if argv[0] == "git":
             stdout = COMMIT + "\n\n" if argv[1] == "rev-parse" else archive
         elif argv[0] == "colab":
+            assert "KAGGLE_API_TOKEN" not in kwargs["env"]
             step = argv[3]
             if step == "ssh":
                 assert Path(kwargs["cwd"]) == Path(argv[7]).parent
@@ -96,6 +100,7 @@ def test_launcher(monkeypatch, capsys, failure):
             assert stdin == archive
         if step == "train":
             assert all(arg not in argv for arg in ARGS)
+            assert "kaggle_token" not in json.loads(stdin)
             assert json.loads(stdin)["argv"] == [SCRIPT.as_posix(), *ARGS]
             assert json.loads(stdin)["env"] == {"KEY": "dummy-secret"}
     logs = capsys.readouterr()
@@ -122,6 +127,8 @@ def test_credentials_only_forward_selected_drive(monkeypatch):
 
 
 def test_bootstrap_keeps_kaggle_token_out_of_training(monkeypatch, tmp_path):
+    monkeypatch.setenv("KAGGLE_API_TOKEN", "ambient")
+    monkeypatch.setenv("KAGGLE_API_V1_TOKEN", "ambient-file")
     payload = {
         "experiment": "example",
         "commit": COMMIT,
@@ -141,6 +148,7 @@ def test_bootstrap_keeps_kaggle_token_out_of_training(monkeypatch, tmp_path):
         if argv[0].startswith(".venv/"):
             calls.append(argv)
             env = kwargs["env"]
+            assert "KAGGLE_API_V1_TOKEN" not in env
             if argv[0].endswith("/hac"):
                 assert env["KAGGLE_API_TOKEN"] == "dummy-kaggle"
                 assert env["DISABLE_COLAB_CACHE"] == "1"
@@ -174,8 +182,6 @@ def test_pending_interrupt_allows_registration():
 
 
 def test_invalid_committed_dataset_does_not_start_runtime(monkeypatch):
-    from hac_core import datasets
-
     def run(argv, **kwargs):
         assert argv[0] == "git"
         output = {
@@ -193,3 +199,78 @@ def test_invalid_committed_dataset_does_not_start_runtime(monkeypatch):
     )
     with pytest.raises(ValueError, match="Unknown or unconfigured"):
         colab.run(args)
+
+
+@pytest.mark.skipif(not hasattr(signal, "pthread_sigmask"), reason="POSIX signals required")
+@pytest.mark.parametrize("failure", [None, "denied", "echo", "unexpected-ttl", "missing"])
+def test_data_uses_only_a_temporary_sdk_token(isolated, monkeypatch, capsys, failure):
+    monkeypatch.delenv("KAGGLE_API_TOKEN", raising=False)
+    monkeypatch.delenv("KAGGLE_API_ENVIRONMENT", raising=False)
+    token = Path.home() / ".kaggle/access_token"
+    token.parent.mkdir()
+    if failure != "missing":
+        token.write_text("long-lived\n")
+    issued = []
+    calls = []
+
+    def send(session, request, **kwargs):
+        issued.append(request)
+        if failure == "denied":
+            raise OSError("private long-lived")
+        response = requests.Response()
+        response.status_code = 200
+        response.headers["Content-Type"] = "application/json"
+        response._content = json.dumps(
+            {
+                "token": "long-lived" if failure == "echo" else "temporary",
+                "expiresIn": 86400 if failure == "unexpected-ttl" else 21600,
+            }
+        ).encode()
+        return response
+
+    def run(argv, **kwargs):
+        assert "long-lived" not in str((argv, kwargs.get("input")))
+        assert "temporary" not in argv
+        if argv[0] == "git":
+            outputs = {
+                "rev-parse": COMMIT + "\n\n",
+                "archive": archive_with(f"project/{SCRIPT}"),
+                "show": 'raw="demo"',
+            }
+            return subprocess.CompletedProcess(argv, 0, outputs[argv[1]])
+        assert argv[0] in ("ssh-keygen", "colab")
+        if argv[0] == "colab":
+            assert "KAGGLE_API_TOKEN" not in kwargs["env"]
+            calls.append(argv[3])
+            if argv[3] == "ssh" and argv[9] == "python3":
+                assert json.loads(kwargs["input"])["kaggle_token"] == "temporary"
+            else:
+                assert "temporary" not in str(kwargs.get("input"))
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(requests.Session, "send", send)
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(colab.metadata, "experiment_name", lambda: "demo")
+    args = argparse.Namespace(
+        gpu=None, auth="oauth2", hac=False, data="raw", script=SCRIPT, args=[]
+    )
+    if failure:
+        with pytest.raises((ValueError, RuntimeError)) as exc:
+            colab.run(args)
+        assert "long-lived" not in str(exc.value)
+        assert calls == []
+    else:
+        assert colab.run(args) == 0
+        assert calls == ["new", "ssh", "ssh", "stop"]
+    if failure != "missing":
+        (request,) = issued
+        assert request.url == "https://api.kaggle.com/v1/users.AccountService/GenerateAccessToken"
+        assert request.headers["Authorization"] == "Bearer long-lived"
+        assert json.loads(request.body) == {
+            "apiVersion": "API_VERSION_V1",
+            "expirationDuration": "21600s",
+        }
+    else:
+        assert not issued
+    messages = "".join(capsys.readouterr())
+    assert "long-lived" not in messages and "temporary" not in messages

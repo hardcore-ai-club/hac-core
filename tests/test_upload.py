@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -21,6 +22,8 @@ def dataset(isolated, monkeypatch, tmp_path):
     (folder / "train.csv").write_bytes(b"x\n1")
     monkeypatch.setenv("KAGGLE_API_TOKEN", TOKEN)
     monkeypatch.setenv("KAGGLE_API_V1_TOKEN", "another-identity")
+    monkeypatch.setenv("KAGGLE_USERNAME", "another-user")
+    monkeypatch.setenv("KAGGLE_KEY", "another-key")
     monkeypatch.delenv("KAGGLE_API_ENVIRONMENT", raising=False)
     state = SimpleNamespace(
         username="member",
@@ -98,8 +101,10 @@ def test_create_preserves_metadata(dataset, capsys):
     assert argv[:3] == ["kaggle", "datasets", "create"]
     assert argv[-3:] == ["-t", "-r", "zip"]
     assert "--public" not in argv and TOKEN not in str(argv)
-    assert cli.kwargs["env"]["KAGGLE_API_TOKEN"] == TOKEN
-    assert "KAGGLE_API_V1_TOKEN" not in cli.kwargs["env"]
+    env = cli.kwargs["env"]
+    assert env["KAGGLE_API_TOKEN"] == TOKEN
+    assert not {"KAGGLE_API_V1_TOKEN", "KAGGLE_KEY", "KAGGLE_USERNAME"} & env.keys()
+    assert env["HOME"] == env["USERPROFILE"] == env["KAGGLE_CONFIG_DIR"] == cli.kwargs["cwd"]
     assert dataset.calls == [
         "IntrospectToken",
         "GetDatasetMetadata",
@@ -109,6 +114,37 @@ def test_create_preserves_metadata(dataset, capsys):
     for key in ("datasetId", "datasetSlug", "ownerUser"):
         del original[key]
     assert dataset.update == {**original, "collaborators": [*original["collaborators"], GROUP]}
+    assert TOKEN not in "".join(capsys.readouterr())
+
+
+@pytest.mark.parametrize(
+    "contents", [f"{TOKEN}\n", None, "", f"{TOKEN}\nextra\n", f'{{"key":"{TOKEN}"}}']
+)
+def test_upload_credentials_from_default_file(dataset, monkeypatch, tmp_path, capsys, contents):
+    for name in tuple(os.environ):
+        if name.startswith("KAGGLE_"):
+            monkeypatch.delenv(name)
+    token = tmp_path / ".kaggle" / "access_token"
+    if contents is not None:
+        token.parent.mkdir()
+        token.write_text(contents)
+    metadata = tmp_path / "images" / "dataset-metadata.json"
+    original = metadata.read_bytes()
+
+    if contents == f"{TOKEN}\n":
+        assert run() == 0
+        assert dataset.calls[0] == "IntrospectToken"
+        dataset.upload.assert_called_once()
+        cli = dataset.upload.call_args
+        assert cli.args[0][:3] == ["kaggle", "datasets", "create"]
+        assert cli.kwargs["env"]["KAGGLE_API_TOKEN"] == TOKEN
+        assert TOKEN not in str(cli.args[0])
+    else:
+        assert run() == 1
+        assert not dataset.calls
+        dataset.upload.assert_not_called()
+        assert metadata.read_bytes() == original
+    assert "KAGGLE_API_TOKEN" not in os.environ
     assert TOKEN not in "".join(capsys.readouterr())
 
 

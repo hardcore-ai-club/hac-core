@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "hac-core"
-version = "0.6.0"
+version = "0.6.1"
 description = "MLflow tracking and direct Google Drive artifact sharing for Hardcore AI Club"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -20,7 +20,10 @@ hac = "hac_core.cli:main"
 hac-cloudflare = "hac_core.auth:CloudflareAccessAuthProvider"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.12", "sqlalchemy>=2", "alembic>=1.14", "kagglesdk==0.1.38"]
+dev = [
+    "pytest>=8", "ruff>=0.12", "sqlalchemy>=2", "alembic>=1.14",
+    "kagglehub>=1.0.3", "kagglesdk==0.1.38",
+]
 
 [tool.ruff]
 line-length = 100

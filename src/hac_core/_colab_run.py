@@ -30,8 +30,8 @@ def main():
     os.chdir("/content/project")
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "uv"], check=True)
     subprocess.run(["uv", "sync", "--locked"], check=True)
-    env = dict(os.environ, HAC_EXPERIMENT=payload["experiment"], HAC_COMMIT=payload["commit"])
-    env.pop("KAGGLE_API_TOKEN", None)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("KAGGLE_")}
+    env.update(HAC_EXPERIMENT=payload["experiment"], HAC_COMMIT=payload["commit"])
     if "data" in payload:
         subprocess.run(
             [".venv/bin/hac", "dataset", "download", "--only", payload["data"]],

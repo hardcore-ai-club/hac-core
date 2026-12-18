@@ -1,4 +1,5 @@
 import os
+import subprocess
 from pathlib import Path
 
 import mlflow
@@ -155,26 +156,69 @@ def test_recheck_tls_before_sending(monkeypatch):
     assert "CF-Access-Client-Secret" not in request.headers
 
 
-def test_doctor(monkeypatch, capsys, tmp_path):
+@pytest.mark.parametrize(
+    ("env_token", "contents", "source"),
+    [
+        (None, None, None),
+        (None, "unreadable", None),
+        (None, "", None),
+        (None, "dummy-secret\nextra\n", None),
+        (None, '{"key":"dummy-secret"}', None),
+        (None, "KGRT_dummy-secret", None),
+        (None, "abcdef0123456789" * 2, None),
+        (None, "KGAT_dummy-secret", None),
+        (None, "KGAT_" + "0" * 32, "token file"),
+        ("dummy-secret extra", "dummy-secret", None),
+        ("token.txt", "dummy-secret", None),
+        (None, "dummy-secret\n", "token file"),
+        ("", "dummy-secret\n", "token file"),
+        ("dummy-env-token", "dummy-secret\n", "KAGGLE_API_TOKEN"),
+        ("dummy-env-token", None, "KAGGLE_API_TOKEN"),
+    ],
+)
+def test_doctor(monkeypatch, capsys, tmp_path, env_token, contents, source):
     from hac_core import drive
 
-    # An environment variable cannot substitute for the default token file.
-    monkeypatch.setenv("KAGGLE_API_TOKEN", "ignored")
+    monkeypatch.chdir(tmp_path)
+    Path("token.txt").write_text("dummy-secret")
+    for name in tuple(os.environ):
+        if name.startswith("KAGGLE_"):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("KAGGLE_USERNAME", "dummy-user")
+    monkeypatch.setenv("KAGGLE_KEY", "dummy-legacy-secret")
+    monkeypatch.setenv("KAGGLE_API_V1_TOKEN", "dummy-legacy-secret")
+    if env_token is not None:
+        monkeypatch.setenv("KAGGLE_API_TOKEN", env_token)
     token = tmp_path / ".kaggle" / "access_token"
     token.parent.mkdir()
+    (token.parent / "kaggle.json").write_text(
+        '{"username":"dummy-user","key":"dummy-legacy-secret"}'
+    )
+    if contents == "unreadable":
+        token.mkdir()
+    elif contents is not None:
+        token.write_text(contents)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Doctor must check Kaggle credentials locally")
+
     checked = []
     monkeypatch.setattr(drive, "probe", lambda *args: checked.append(args))
     monkeypatch.setattr(mlflow.MlflowClient, "search_experiments", lambda *a, **kw: [])
-    assert main(["doctor"]) == 1
-    out, err = capsys.readouterr()
-    assert "Kaggle: FAILED" in err and "~/.kaggle/access_token" in err
-    assert "Google Drive" in out and "MLflow" in out
-    checked.clear()
-    token.touch()  # Presence only, even for an empty file.
-    assert main(["doctor"]) == 0
+    monkeypatch.setattr(requests.Session, "send", unexpected)
+    monkeypatch.setattr("hac_core.metadata._command", lambda *args: None)
+    monkeypatch.setattr(subprocess, "run", unexpected)
+
+    assert main(["doctor"]) == (0 if source else 1)
     assert checked == [("file-remote", "file-folder")]
-    out = capsys.readouterr().out
-    assert "Cloudflare Access" in out and "Kaggle (token file): OK" in out
+    out, err = capsys.readouterr()
+    assert "Google Drive" in out and "MLflow" in out
+    for secret in ("dummy-secret", "dummy-env-token", "dummy-legacy-secret"):
+        assert secret not in out + err
+    if source is None:
+        assert "Kaggle: FAILED" in err and "~/.kaggle/access_token" in err
+        return
+    assert "Cloudflare Access" in out and f"Kaggle ({source}): OK" in out
 
     def fail(*args, **kwargs):
         raise MlflowException("file-secret")

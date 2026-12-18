@@ -1,20 +1,44 @@
-"""Select reproducible Kaggle inputs and obtain a temporary OAuth token."""
+"""Resolve Kaggle credentials and prepare reproducible competition inputs."""
 
 import os
 import re
-import subprocess
 import tempfile
 import tomllib
+from datetime import timedelta
 from pathlib import Path
-from threading import Lock
 
 CONFIG = "configs/datasets.toml"
-_download_lock = Lock()
 
 
-def require_production():
+def _valid_token(token: str) -> bool:
+    if token.upper().startswith("KGAT"):
+        return bool(re.fullmatch(r"KGAT_[0-9a-fA-F]{32}", token))
+    return bool(
+        re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._~+-]*", token)
+        and not token.upper().startswith("KGRT_")
+        and not re.fullmatch(r"[0-9a-fA-F]{32}", token)
+    )
+
+
+def kaggle_token() -> tuple[str, str]:
+    """Return the token and a safe label for doctor, without requiring the Kaggle CLI."""
     if os.getenv("KAGGLE_API_ENVIRONMENT", "PROD") != "PROD":
         raise ValueError("The Kaggle CLI and SDK must both target production.")
+    token = os.getenv("KAGGLE_API_TOKEN")
+    source = "KAGGLE_API_TOKEN"
+    if not token:
+        source = "token file"
+        path = Path.home() / ".kaggle" / "access_token"
+        try:
+            if not path.is_file():
+                raise FileNotFoundError
+            token = path.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            raise ValueError("Expected a readable ~/.kaggle/access_token file.") from None
+    # The SDK treats an environment value matching a local path as a credentials file.
+    if not _valid_token(token) or (source == "KAGGLE_API_TOKEN" and os.path.exists(token)):
+        raise ValueError(f"Invalid {source}. Use only the API token in ~/.kaggle/access_token.")
+    return token, source
 
 
 def select_data(config, only):
@@ -41,22 +65,32 @@ def select_data(config, only):
     return selected
 
 
-def short_token():
-    require_production()
+def short_token() -> str:
+    """Mint a separate, time-limited credential for the Colab download process."""
+    token, _ = kaggle_token()
     try:
-        result = subprocess.run(
-            ["kaggle", "auth", "print-access-token", "--expiration", "6h"],
-            check=False,
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-        )
-    except (OSError, ValueError, subprocess.SubprocessError):
-        raise RuntimeError("Could not issue a short-lived Kaggle OAuth token") from None
-    token = result.stdout.strip()
-    if result.returncode or not re.fullmatch(r"[!-~]+", token):
-        raise RuntimeError("Could not issue a short-lived Kaggle OAuth token")
-    return token
+        from kagglesdk.kaggle_client import KaggleClient
+        from kagglesdk.users.types.account_service import ApiVersion, GenerateAccessTokenRequest
+    except ImportError:
+        raise RuntimeError("Install hac-core[datasets] for Colab --data.") from None
+
+    request = GenerateAccessTokenRequest()
+    request.api_version = ApiVersion.API_VERSION_V1
+    request.expiration_duration = timedelta(hours=6)
+    try:
+        with KaggleClient(api_token=token) as client:
+            result = client.users.account_client.generate_access_token(request)
+        if (
+            result.token == token
+            or not _valid_token(result.token)
+            or not 0 < result.expires_in <= request.expiration_duration.total_seconds()
+        ):
+            raise ValueError("Invalid issued token.")
+        return result.token
+    except Exception:  # noqa: BLE001 - SDK errors can contain credentials.
+        raise RuntimeError(
+            "Could not issue a short-lived Colab token. Check your Kaggle API token."
+        ) from None
 
 
 def _target(dest):
@@ -94,17 +128,8 @@ def download(only="all"):
     except (OSError, UnicodeError):
         raise ValueError(f"Could not read {CONFIG} as UTF-8") from None
 
-    # KaggleHub reads credentials from the process environment.
-    with _download_lock:
-        original_token = os.environ.get("KAGGLE_API_TOKEN")
-        try:
-            for dest, source in select_data(config, only).items():
-                _download_one(dest, source)
-        finally:
-            if original_token is None:
-                os.environ.pop("KAGGLE_API_TOKEN", None)
-            else:
-                os.environ["KAGGLE_API_TOKEN"] = original_token
+    for dest, source in select_data(config, only).items():
+        _download_one(dest, source)
 
 
 def _download_one(dest, source):
@@ -118,14 +143,20 @@ def _download_one(dest, source):
                 return
             raise ValueError(f"Refusing to overwrite data/{dest}. Check the source and version.")
 
-        require_production()
+        token, _ = kaggle_token()
         try:
             import kagglehub
         except ImportError:
             raise RuntimeError("Install hac-core[datasets] to download Kaggle data") from None
 
-        if not os.environ.get("KAGGLE_API_TOKEN"):
-            os.environ["KAGGLE_API_TOKEN"] = short_token()
+        # Use native file lookup without exporting a long-lived secret to the environment.
+        # A notebook login can otherwise override the selected account.
+        try:
+            credentials = kagglehub.config.get_kaggle_credentials()
+        except (OSError, ValueError):
+            raise RuntimeError("Could not read KaggleHub credentials.") from None
+        if not credentials or credentials.api_key != token:
+            raise RuntimeError("KaggleHub credentials differ from hac doctor. Check your login.")
         fetch = kagglehub.competition_download if dest == "raw" else kagglehub.dataset_download
         print(f"Preparing data/{dest}", flush=True)
         target.parent.mkdir(parents=True, exist_ok=True)

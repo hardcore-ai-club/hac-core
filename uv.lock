@@ -497,7 +497,7 @@ wheels = [
 
 [[package]]
 name = "hac-core"
-version = "0.6.0"
+version = "0.6.1"
 source = { editable = "." }
 dependencies = [
     { name = "mlflow-skinny" },
@@ -513,6 +513,7 @@ datasets = [
 [package.dev-dependencies]
 dev = [
     { name = "alembic" },
+    { name = "kagglehub" },
     { name = "kagglesdk" },
     { name = "pytest" },
     { name = "ruff" },
@@ -531,6 +532,7 @@ provides-extras = ["datasets"]
 [package.metadata.requires-dev]
 dev = [
     { name = "alembic", specifier = ">=1.14" },
+    { name = "kagglehub", specifier = ">=1.0.3" },
     { name = "kagglesdk", specifier = "==0.1.38" },
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.12" },

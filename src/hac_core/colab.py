@@ -159,7 +159,8 @@ def run(args: argparse.Namespace) -> int:
         )
         ssh = [*cli, "ssh", "-s", name, "-i", key, "--"]
         # Colab's SSH proxy runs python -m locally. Never import from the checkout.
-        local_env = dict(os.environ, PYTHONSAFEPATH="1")
+        local_env = {k: v for k, v in os.environ.items() if not k.startswith("KAGGLE_")}
+        local_env["PYTHONSAFEPATH"] = "1"
         local_env.pop("PYTHONPATH", None)
         transport = {"cwd": tmp, "env": local_env}
         print(f"session={name} commit={commit}", flush=True)

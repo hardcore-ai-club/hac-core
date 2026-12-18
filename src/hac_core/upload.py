@@ -4,11 +4,12 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
 from .artifacts import _is_directory, _validate_name
-from .datasets import require_production, short_token
+from .datasets import kaggle_token
 
 _GROUP = "hardcore-ai-club"
 _METADATA = "dataset-metadata.json"
@@ -113,16 +114,19 @@ def _transfer(directory, token, notes):
     command = ["kaggle", "datasets", mode, "-p", str(directory.resolve()), "-q", "-t", "-r", "zip"]
     if notes is not None:
         command.append("--message=" + notes)
-    env = dict(os.environ, KAGGLE_API_TOKEN=token)
-    env.pop("KAGGLE_API_V1_TOKEN", None)
-    result = subprocess.run(
-        command,
-        env=env,
-        check=False,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-    )
+    # Prevent the CLI from falling back to a different legacy or OAuth account.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("KAGGLE_")}
+    with tempfile.TemporaryDirectory() as tmp:
+        env.update(HOME=tmp, USERPROFILE=tmp, KAGGLE_CONFIG_DIR=tmp, KAGGLE_API_TOKEN=token)
+        result = subprocess.run(
+            command,
+            cwd=tmp,
+            env=env,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
     # The CLI can exit zero on an API error. Require the explicit success message.
     success = (
         b"Your private Dataset is being created."
@@ -143,7 +147,6 @@ def upload(directory: Path, version_notes: str | None = None, share_only: bool =
     except ImportError:
         raise RuntimeError("Install hac-core[datasets] to upload Kaggle data.") from None
 
-    require_production()
     if version_notes is not None and (not version_notes.strip() or share_only):
         raise ValueError("Supply version notes or use --share-only.")
     data = _metadata(directory, not share_only and version_notes is None)
@@ -163,7 +166,7 @@ def upload(directory: Path, version_notes: str | None = None, share_only: bool =
             raise ValueError("Remove reserved files skipped by the Kaggle CLI.")
     request = ApiGetDatasetMetadataRequest()
     request.owner_slug, request.dataset_slug = data["id"].split("/")
-    token = os.environ.get("KAGGLE_API_TOKEN") or short_token()
+    token, _ = kaggle_token()
     error = "Kaggle authentication failed. Check the token and dataset owner."
     try:
         with KaggleClient(api_token=token) as client:
