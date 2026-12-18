@@ -18,7 +18,7 @@ _CREDENTIAL = re.compile(
     r"""(?ix)
     (?: (?:authorization|cookie|client[-_]id|token|secret|password|signature|
             api[-_]?key|kaggle[-_]key|private[-_]key|secret[-_]access[-_]key)
-        ["']?[^\S\r\n]*[:=] | \bbearer\s+ | https?://[^\s/]+@ )
+        ["']?[^\S\r\n]*[:=] | KGAT_ | \bbearer\s+ | https?://[^\s/]+@ )
     [^\r\n]*"""
 )
 

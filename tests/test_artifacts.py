@@ -254,6 +254,9 @@ def test_legacy_file_reference(fake_drive):
     "name",
     [
         ".env",
+        "access_token",
+        "access_token.txt",
+        "access_token.bak",
         "credentials.json",
         "credentials2.json",
         "Credentials (1).JSON",

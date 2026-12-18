@@ -156,14 +156,22 @@ def test_recheck_tls_before_sending(monkeypatch):
 
 
 def test_doctor(monkeypatch, capsys):
-    from hac_core import drive
+    from hac_core import cli, drive
 
+    monkeypatch.delenv("KAGGLE_API_TOKEN", raising=False)
     checked = []
     monkeypatch.setattr(drive, "probe", lambda *args: checked.append(args))
     monkeypatch.setattr(mlflow.MlflowClient, "search_experiments", lambda *a, **kw: [])
+    assert main(["doctor"]) == 1
+    out, err = capsys.readouterr()
+    assert "Kaggle: FAILED" in err and "KAGGLE_API_TOKEN" in err
+    assert "Google Drive" in out and "MLflow" in out
+    checked.clear()
+    monkeypatch.setattr(cli, "_check_kaggle", lambda values: None)
     assert main(["doctor"]) == 0
     assert checked == [("file-remote", "file-folder")]
-    assert "Cloudflare Access" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Cloudflare Access" in out and "Kaggle (API token): OK" in out
 
     def fail(*args, **kwargs):
         raise MlflowException("file-secret")

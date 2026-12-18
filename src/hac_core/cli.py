@@ -3,14 +3,62 @@
 import argparse
 import json
 import os
+import re
 import sys
+from http import client
+from pathlib import Path
 
 import mlflow
 from mlflow.exceptions import MlflowException
 
 from . import drive, fetch_artifacts, list_artifacts, save_artifact
 from .metadata import collect_tags
-from .tracking import configure
+from .tracking import _configure, _read_env
+
+
+def _check_kaggle(values):
+    token = os.getenv("KAGGLE_API_TOKEN", values.get("KAGGLE_API_TOKEN"))
+    if token is None:
+        for name in ("access_token", "access_token.txt"):
+            try:
+                token = (Path.home() / ".kaggle" / name).read_text(encoding="utf-8").strip()
+                break
+            except FileNotFoundError:
+                continue
+            except (OSError, UnicodeError):
+                raise OSError("Cannot read the Kaggle access token file.") from None
+    if not token:
+        raise ValueError("Set KAGGLE_API_TOKEN or create ~/.kaggle/access_token.")
+    if not re.fullmatch(r"[A-Za-z0-9_.=~-]+", token):
+        raise ValueError("Invalid KAGGLE_API_TOKEN format.")
+
+    # Same token check as the Kaggle CLI. HTTPSConnection never follows redirects.
+    connection = client.HTTPSConnection("api.kaggle.com", timeout=10)
+    try:
+        connection.request(
+            "POST",
+            "/v1/security.OAuthService/IntrospectToken",
+            body=json.dumps({"token": token}),
+            headers={"Content-Type": "application/json"},
+        )
+        response = connection.getresponse()
+        if response.status in (400, 401, 403, 404):
+            result = {}
+        elif response.status == 200:
+            result = json.loads(response.read())
+        else:
+            raise OSError
+    except (OSError, client.HTTPException, ValueError):
+        raise OSError("Could not verify the token with Kaggle. Check the connection.") from None
+    finally:
+        connection.close()
+    if (
+        not isinstance(result, dict)
+        or result.get("active") is not True
+        or not isinstance(result.get("username"), str)
+        or not result["username"].strip()
+    ):
+        raise ValueError("Kaggle token is invalid or expired.")
 
 
 def _doctor() -> int:
@@ -23,12 +71,19 @@ def _doctor() -> int:
         f"Git: {'detected' if 'hac.git.commit' in tags else 'unavailable'} / "
         f"GPU: {tags.get('hac.gpu.name', 'unavailable')}"
     )
-    settings = configure()
+    values = _read_env()
+    status = 0
+    try:
+        _check_kaggle(values)
+        print("Kaggle (API token): OK")
+    except (ValueError, OSError) as error:
+        print(f"Kaggle: FAILED. {error}", file=sys.stderr)
+        status = 1
+    settings = _configure(values)
     if not mlflow.get_tracking_uri().startswith(("http://", "https://")):
         raise ValueError("doctor requires an HTTP(S) tracking server.")
     os.environ.setdefault("MLFLOW_HTTP_REQUEST_MAX_RETRIES", "1")
     os.environ.setdefault("MLFLOW_HTTP_REQUEST_TIMEOUT", "10")
-    status = 0
     try:
         mlflow.MlflowClient().search_experiments(max_results=1)
         method = (

@@ -19,9 +19,10 @@ uv build
 仕様変更の明示的な指示がない限り、次を維持してください。
 
 - 設定は `~/.config/hac-core/.env` のみ読み込み、cwd の `.env` は読まない。プロセス環境変数を優先する。
-- `MLFLOW_TRACKING_URI`・`CF_ACCESS_CLIENT_ID`・`CF_ACCESS_CLIENT_SECRET`・`HAC_DRIVE_FOLDER_ID` はチーム共通とし、`HAC_USER`・Google Drive OAuth・`rclone` 設定は各自とする。
+- `MLFLOW_TRACKING_URI`・`CF_ACCESS_CLIENT_ID`・`CF_ACCESS_CLIENT_SECRET`・`HAC_DRIVE_FOLDER_ID` はチーム共通とし、`HAC_USER`・Google Drive OAuth・`rclone` 設定・Kaggle API Token は各自とする。
 - `MLFLOW_TRACKING_URI` は必須。Cloudflare Access 利用時は `https://` に限定し、全員で 1 組の Service Token（非公開配布・公開禁止）を URI と同じ設定元にセットで要求する。設定先オリジン以外への送出、リダイレクト、TLS 検証無効化を拒否する。
 - `HAC_USER` 省略時は OS ユーザー名、`HAC_RCLONE_REMOTE` の既定値は `gdrive`。`HAC_DRIVE_FOLDER_ID` は Drive 保存と `hac doctor` で必須とし、全コンペ共通の親フォルダ `mlflow` を指定してコンペごとの再設定を不要とする。
+- Kaggle API Token（各自が `https://www.kaggle.com/settings/api` で生成）は `hac doctor` で必須とし、環境変数 `KAGGLE_API_TOKEN` > `~/.config/hac-core/.env` の `KAGGLE_API_TOKEN` > `~/.kaggle/access_token`（Windows は `%USERPROFILE%` 以下、`.txt` も可）の順でトークン値自体を読む（ファイルパス指定不可、既存設定があれば重複設定不要）。認証成功時は `Kaggle (API token): OK` を出力し、未設定・失効・通信失敗は非ゼロで終了する（コンペの参加権は確認しない）。学習・取得 API では要求せず、環境変数への自動エクスポートは行わず、外部 CLI の OAuth ログインとは別扱いとする。
 - 小容量ファイルとパラメータ・メトリクスは標準 `mlflow`、大容量成果物だけ明示的に Drive へ保存し、サイズ自動振り分けは入れない。
 - `hac.configure()` 後の `mlflow.start_run()` 併用と各公開 API の自動設定読み込みを維持する。`hac.start_run()` の自動タグは `src/hac_core/metadata.py` を基準とし、機微情報（ホスト名・プライベート URL・ローカル絶対パス等）を出さない。
 - `with hac.start_run(...)` は Python の標準出力・標準エラーを通常どおり表示し、終了時に直近約 1 MiB を MLflow の `logs/console.log` に保存する。`capture_logs=False` と `with` を使わない手動実行では収集しない。
@@ -37,6 +38,6 @@ uv build
 ## 公開リポジトリの制約とドキュメント同期
 
 - 個人名、プライベートリポジトリ固有の情報、コンペ名・実データ、実運用のドメイン・Drive ID・認証値・OAuth トークンをコード、テスト、ドキュメント、コミットへ含めない（例示は `example.com` 等のプレースホルダーを使う）。個人の容量プランや具体的な容量数値も公開しない。
-- `.env`、`rclone.conf*`、`*.pem`、`*.key`、`credentials*.json` 等の秘密ファイルをコミットしない。Google Drive OAuth や `rclone` 設定など個人認証情報の共有は案内しない。
-- 自動テストや通常の開発作業では実運用の MLflow サーバーや Google Drive へ接続せず、モックやローカル一時ディレクトリで検証する。ユーザーから実環境確認の明示的な依頼がある場合を除き、実インフラへ接続・変更しない。
+- `.env`、`rclone.conf*`、`*.pem`、`*.key`、`credentials*.json`、Kaggle の `access_token*` 等の秘密ファイルをコミットしない。Google Drive OAuth、`rclone` 設定、個人の Kaggle API Token など個人認証情報の共有は案内しない（設定例では `KAGGLE_API_TOKEN` を必ずコメントアウトする）。
+- 自動テストや通常の開発作業では実運用の MLflow サーバー、Google Drive、Kaggle API へ接続せず、モックやローカル一時ディレクトリで検証する。ユーザーから実環境確認の明示的な依頼がある場合を除き、実インフラへ接続・変更しない。
 - 環境変数、公開 API、CLI、自動タグを変更したときは `README.md` と `.env.example`（必要に応じて `AGENTS.md`）を同時に更新する。

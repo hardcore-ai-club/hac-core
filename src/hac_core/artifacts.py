@@ -43,7 +43,7 @@ def _validate_name(name: str) -> None:
         or name.casefold() in _CREDENTIALS
         or re.fullmatch(r"credentials.*\.json", name.casefold())
         or name.casefold().startswith(
-            ("rclone.conf", "credentials.", "credentials-", "credentials_")
+            ("access_token", "rclone.conf", "credentials.", "credentials-", "credentials_")
         )
         or name.casefold().endswith((".pem", ".key", ".p12", ".pfx"))
     ):

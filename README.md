@@ -51,9 +51,11 @@ HAC_DRIVE_FOLDER_ID=your_google_drive_folder_id
 # 各自で設定（省略時は順に gdrive、OS のユーザー名）
 HAC_RCLONE_REMOTE=gdrive
 HAC_USER=your-handle
+# Kaggle API Token（既存設定がなければ手順 5 でトークン値自体を設定。ファイルパス不可）
+# KAGGLE_API_TOKEN=your_kaggle_api_token
 ```
 
-プロジェクト内の `.env` は読み込みません。環境変数が優先されるため、MLflow の HTTPS URL と Cloudflare の ID・シークレットは同じ設定元にそろえます。`.env` や `rclone.conf` はコミットしたり共有フォルダに置いたりしないでください。
+プロジェクト内の `.env` は読み込みません。環境変数が優先されるため、MLflow の HTTPS URL と Cloudflare の ID・シークレットは同じ設定元にそろえます。`.env`、`rclone.conf`、個人の Kaggle API Token はコミットしたり共有フォルダに置いたりしないでください。
 
 ## 4. Google Drive の rclone 設定（各自）
 
@@ -78,7 +80,19 @@ HAC_USER=your-handle
 
 公開ステータスが「テスト」の間は[更新トークンが 7 日で失効](https://developers.google.com/identity/protocols/oauth2#expiration)します。期限が切れたら `rclone config reconnect gdrive:` で再認証します。接続名を変えた場合は `gdrive` を読み替えてください。
 
-## 5. 接続確認
+## 5. Kaggle API Token の設定（各自）
+
+`uv run hac doctor` の認証確認に各自の Kaggle API Token が必須です。[Kaggle の API 設定ページ](https://www.kaggle.com/settings/api)で発行し、次の優先順のいずれかに**トークン値自体**を設定します（ファイルパスの指定は不可）。
+
+1. 環境変数 `KAGGLE_API_TOKEN`
+2. `~/.config/hac-core/.env`（Windows は `%USERPROFILE%\.config\hac-core\.env`）の `KAGGLE_API_TOKEN`
+3. `~/.kaggle/access_token`（Windows は `%USERPROFILE%\.kaggle\access_token`、`.txt` も可）
+
+設定済みなら再発行は不要です。`.env` に記入する場合は `KAGGLE_API_TOKEN` の行頭の `#` を外します。個人のトークンは共有しないでください。
+
+`hac doctor` はトークンを環境変数に書き出しません。Kaggle CLI の OAuth を利用する場合は別途 `kaggle auth login` を実行します。
+
+## 6. 接続確認
 
 プロジェクトのルートで実行します。
 
@@ -86,14 +100,19 @@ HAC_USER=your-handle
 uv run hac doctor
 ```
 
-次の 2 行が出れば設定完了です。書き込み権限は検査しません。
+3 項目がすべて `OK` なら設定完了です。Cloudflare Access を使わない場合、MLflow は `MLflow (standard): OK` と表示されます。書き込み権限やコンペの参加権は検査しません。
 
 ```text
+Kaggle (API token): OK
 MLflow (Cloudflare Access): OK
 Google Drive (rclone, list): OK
 ```
 
-MLflow で失敗したら `.env` の場所と共通の認証情報、Drive で失敗したら rclone の接続名、`HAC_DRIVE_FOLDER_ID`、共有権限を確認してください。
+失敗した項目に応じて次を確認してください。
+
+- Kaggle はトークンの設定先と有効期限、ネットワーク接続
+- MLflow は `.env` の場所と共通の認証情報
+- Drive は rclone の接続名、`HAC_DRIVE_FOLDER_ID`、共有権限
 
 `hac-core` 0.3.0 以降では、`with hac.start_run(...)` 内の標準出力・標準エラーを終了時に MLflow の `logs/console.log` へ自動保存します。実験の記録、ログ保存の無効化、Run ID からの復元は[利用ガイド](docs/usage.md)を参照してください。
 

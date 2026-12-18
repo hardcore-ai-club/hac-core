@@ -13,6 +13,7 @@ rclone.conf*
 *.key
 credentials*.json
 kaggle.json
+access_token*
 mlruns/
 mlartifacts/
 *.db

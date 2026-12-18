@@ -104,6 +104,7 @@ def test_redaction_in_split_writes_and_traceback(client, monkeypatch, tmp_path, 
         sys.stdout.write("first env-")
         sys.stdout.writelines(["credential\n", "Authorization: Bearer header-value\n"])
         print("user dummy.access")
+        print("KGAT_dummy-test-token")
         print("CF-Access-Client-Secret: header-secret", file=sys.stderr)
         print('token = {"access_token":"raw-token"}')
         monkeypatch.delenv("KAGGLE_KEY")
@@ -119,6 +120,7 @@ def test_redaction_in_split_writes_and_traceback(client, monkeypatch, tmp_path, 
         "header-value",
         "header-secret",
         "raw-token",
+        "dummy-test-token",
     ):
         assert secret not in log
 

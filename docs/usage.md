@@ -57,10 +57,12 @@ with hac.start_run("example-experiment", capture_logs=False) as run:
 
 | CLI コマンド | 対応 Python API / 動作 |
 |---|---|
-| `uv run hac doctor` | 接続・設定を読み取り専用で検査 |
+| `uv run hac doctor` | MLflow・Google Drive・Kaggle API Token の接続と設定を読み取り専用で検査 |
 | `uv run hac save RUN_ID PATH` | `hac.save_artifact(path, run_id=run_id)` でファイルかフォルダを保存 |
 | `uv run hac list RUN_ID` | `hac.list_artifacts(run_id)` で MLflow から Drive の成果物一覧を取得 |
 | `uv run hac fetch RUN_ID DEST [--name NAME]` | `hac.fetch_artifacts(run_id, dest, name=None)` で全件復元。名前を指定すると 1 件だけ復元 |
+
+`hac doctor` は [Kaggle API Token の設定](../README.md#5-kaggle-api-token-の設定各自)がない場合や、認証・通信に失敗した場合に終了コード 1 を返します。確認するのはトークンの有効性までです。コンペの参加権は確認しません。学習記録や成果物の取得にはトークンを要求しません。
 
 ## 保存仕様・復旧・注意点
 
