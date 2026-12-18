@@ -155,23 +155,26 @@ def test_recheck_tls_before_sending(monkeypatch):
     assert "CF-Access-Client-Secret" not in request.headers
 
 
-def test_doctor(monkeypatch, capsys):
-    from hac_core import cli, drive
+def test_doctor(monkeypatch, capsys, tmp_path):
+    from hac_core import drive
 
-    monkeypatch.delenv("KAGGLE_API_TOKEN", raising=False)
+    # An environment variable cannot substitute for the default token file.
+    monkeypatch.setenv("KAGGLE_API_TOKEN", "ignored")
+    token = tmp_path / ".kaggle" / "access_token"
+    token.parent.mkdir()
     checked = []
     monkeypatch.setattr(drive, "probe", lambda *args: checked.append(args))
     monkeypatch.setattr(mlflow.MlflowClient, "search_experiments", lambda *a, **kw: [])
     assert main(["doctor"]) == 1
     out, err = capsys.readouterr()
-    assert "Kaggle: FAILED" in err and "KAGGLE_API_TOKEN" in err
+    assert "Kaggle: FAILED" in err and "~/.kaggle/access_token" in err
     assert "Google Drive" in out and "MLflow" in out
     checked.clear()
-    monkeypatch.setattr(cli, "_check_kaggle", lambda values: None)
+    token.touch()  # Presence only, even for an empty file.
     assert main(["doctor"]) == 0
     assert checked == [("file-remote", "file-folder")]
     out = capsys.readouterr().out
-    assert "Cloudflare Access" in out and "Kaggle (API token): OK" in out
+    assert "Cloudflare Access" in out and "Kaggle (token file): OK" in out
 
     def fail(*args, **kwargs):
         raise MlflowException("file-secret")
