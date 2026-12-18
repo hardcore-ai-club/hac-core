@@ -4,13 +4,15 @@
 
 ## 基本例（記録と復元）
 
-手元に `config.txt` と `model.bin` がある例です。保存先はコードで選びます。`hac.start_run()` は実験者、Git 情報、実行環境を自動で記録します。
+手元に `config.txt` と `model.bin` がある例です。保存先はコードで選びます（サイズによる自動振り分けはしません）。小容量のパラメータやメトリクスは標準 `mlflow` に記録し、モデル重みや OOF 予測などの大容量ファイル・フォルダだけ `hac.save_artifact` または `uv run hac save` で Google Drive へ保存します。出力先は `outputs/<実験名>-<実行ごとの一意な文字列>/` のように実行単位で分けます。
+
+`hac.start_run(experiment=None, run_name=None, *, tags=None, capture_logs=True)` は実験者、Git 情報、実行環境を自動で記録します。`experiment` を省略すると、`HAC_EXPERIMENT` → Git の `origin` リポジトリ名 → カレントディレクトリ名（`cwd`）の順で Experiment 名を決めます。`.git` がない Colab アーカイブ実行でも `HAC_COMMIT` から Git コミット情報（`hac.git.commit`・`mlflow.source.git.commit`）を、Slurm 実行では `SLURM_JOB_ID` から `slurm.job_id` タグを自動で記録します。
 
 ```python
 import mlflow
 import hac_core as hac
 
-with hac.start_run("example-experiment", run_name="baseline-v1") as run:
+with hac.start_run(run_name="baseline-v1") as run:
     print(run.info.run_id)
     mlflow.log_param("lr", 1e-3)
     mlflow.log_metric("cv", 0.85)
@@ -42,7 +44,7 @@ hac.save_artifact("model")
 自動保存を無効にするには `capture_logs=False` を指定します。
 
 ```python
-with hac.start_run("example-experiment", capture_logs=False) as run:
+with hac.start_run(capture_logs=False) as run:
     ...
 ```
 
@@ -61,6 +63,9 @@ with hac.start_run("example-experiment", capture_logs=False) as run:
 | `uv run hac save RUN_ID PATH` | `hac.save_artifact(path, run_id=run_id)` でファイルかフォルダを保存 |
 | `uv run hac list RUN_ID` | `hac.list_artifacts(run_id)` で MLflow から Drive の成果物一覧を取得 |
 | `uv run hac fetch RUN_ID DEST [--name NAME]` | `hac.fetch_artifacts(run_id, dest, name=None)` で全件復元。名前を指定すると 1 件だけ復元 |
+| `uv run hac dataset download` / `upload` | Kaggle データの版固定取得と Private Dataset の共有（[datasets.md](datasets.md)） |
+| `uv run hac colab run ...` | コミット済みコードの Google Colab 一時 VM 実行（[colab.md](colab.md)） |
+| `hac lab submit` / `cleanup` | 研究室 Slurm GPU へのジョブ投入と検証済み作業コピーの自動回収（[lab.md](lab.md)） |
 
 `hac doctor` は [Kaggle API Token の設定](../README.md#5-kaggle-api-token-の設定各自)にある `~/.kaggle/access_token`（Windows は `%USERPROFILE%\.kaggle\access_token`）が存在しない場合に終了コード 1 を返します。ファイルの存在だけを確認し、読み取りや Kaggle との通信・認証は行いません。学習記録や成果物の取得にはこのファイルを要求しません。
 
@@ -70,4 +75,5 @@ with hac.start_run("example-experiment", capture_logs=False) as run:
 - 転送に失敗したら、同じ Run ID と変更していないファイルやフォルダで `hac save` を再実行します。検証済みのファイルは再送しません。同じ Run で同名の成果物を上書きしたり、並列で保存したりしないでください。
 - 復元先にはまだ存在しないフォルダを指定します。全ファイルの SHA-256 とサイズを検証してから復元します。信頼できないモデルや pickle は読み込まないでください。
 - リンク、隠しファイル、代表的な認証ファイル名などは保存できません。ファイルの中身に秘密情報がないか、保存前に確認してください。
-- [マイドライブの共有フォルダ](https://support.google.com/drive/answer/17196458?hl=ja)では、アップロードした人の容量を消費します。
+- [マイドライブの共有フォルダ](https://support.google.com/drive/answer/17196458?hl=ja)では、アップロードした人の容量を消費します。不要な巨大チェックポイントは保存しないでください。
+- 研究室 Slurm 環境では、`hac.save_artifact` 成功時のファイル SHA-256 が自動回収の照合に使われます（[lab.md](lab.md)）。

@@ -89,4 +89,12 @@ Google Drive (rclone, list): OK
 
 `hac-core` 0.3.0 以降では、`with hac.start_run(...)` 内の標準出力・標準エラーを終了時に MLflow の `logs/console.log` へ自動保存します。実験の記録、ログ保存の無効化、Run ID からの復元は[利用ガイド](docs/usage.md)を参照してください。
 
-Google Colab は原則 Google Colab CLI 経由で使います。起動・環境構築・認証情報の受け渡しは今後 `kaggle-template` で扱う予定です。
+Google Colab は Google Colab CLI 経由で `uv run hac colab run` から使います（[Google Colab での実行](docs/colab.md)）。
+
+## ガイド
+
+- [実験管理と成果物の共有](docs/usage.md)
+- [Kaggle Dataset の共有と取得](docs/datasets.md)
+- [Google Colab での実行](docs/colab.md)
+- [研究室 Slurm GPU での実行](docs/lab.md)
+- [kaggle-template 移行ガイド](docs/migration.md)
