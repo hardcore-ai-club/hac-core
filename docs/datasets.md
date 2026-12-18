@@ -11,17 +11,19 @@
 
 ## 導入と前提ツール
 
-Dataset の取得・アップロードには `hac-core[datasets]`（`kagglehub` と `kagglesdk==0.1.38`）が必要です。`pyproject.toml` では信頼できる 0.6.0 の 40 桁コミット SHA に固定します。
+Dataset の取得・アップロードには `hac-core[datasets]`（`kagglehub` と `kagglesdk==0.1.38`）が必要です。`pyproject.toml` では信頼できる 0.6.1 の 40 桁コミット SHA に固定します。
 
 ```toml
 [project]
 dependencies = ["hac-core[datasets]"]
 
 [tool.uv.sources]
-hac-core = { git = "https://github.com/hardcore-ai-club/hac-core.git", rev = "f88a8c323277a09c2e860af152324d73e494573e" }
+hac-core = { git = "https://github.com/hardcore-ai-club/hac-core.git", rev = "38597365c685d41f9e05e1df39fc56d40adbe2c2" }
 ```
 
-別途、ローカル環境に公式 `kaggle` CLI `2.2.5` を導入し、`kaggle auth login` で OAuth ログインします。環境変数 `KAGGLE_API_TOKEN` が未設定のときは OAuth セッションから有効期間 6 時間のトークンを発行して使います。
+認証には `~/.kaggle/access_token`（Windows は `%USERPROFILE%\.kaggle\access_token`）に保存した個人の API トークン値（1 行のみ）を使います。`.env` への記載や別途の Kaggle OAuth ログインは不要で、個人のトークンはチーム内で共有しないでください。明示的な環境変数 `KAGGLE_API_TOKEN`（値のみ。空は無視）がある場合は公式 CLI と同様に優先します。
+
+Dataset の新規作成・版更新を行う端末だけ、`uv tool install kaggle==2.2.5` で公式 CLI を用意します。`hac dataset download`、`--share-only`、[Colab の `--data`](colab.md) では不要です。
 
 ## アップロードと共有
 
@@ -39,7 +41,7 @@ uv run hac dataset upload outputs/upload/images --share-only
 ```
 
 - 隠しファイル、代表的な認証ファイル、シンボリックリンクは拒否します。指定フォルダ直下には Kaggle CLI が除外する `datapackage.json`、`kernel-metadata.json`、`model-metadata.json`、`model-instance-metadata.json`、`dataset-cover-image.{png,jpg,jpeg,webp}` も置けません。
-- 本番環境（`KAGGLE_API_ENVIRONMENT=PROD`）限定です。内部では公式 `kaggle` CLI の `-t -r zip`（CSV 変換を抑止し、サブディレクトリを zip 化）で送信するため、取得後のファイル構成を確認してください。
+- 本番環境限定です（`KAGGLE_API_ENVIRONMENT` は未設定で可）。内部では公式 `kaggle` CLI の `-t -r zip`（CSV 変換を抑止し、サブディレクトリを zip 化）で送信するため、取得後のファイル構成を確認してください。
 - 共有時は Group `hardcore-ai-club` に `READER` を付与し、既存の共有権限は維持します。コンペのチーム参加だけでは権限が付かないため、Group 外のアカウントに閲覧が必要な場合は Kaggle の **Settings → Sharing** で確認します。
 - 共有処理では取得したメタデータに Group を追加して書き戻し、再取得して照合します。競合による上書きを避けるため、処理中は同じ Dataset の設定を並行して編集しないでください。
 - アップロード後に共有設定だけ失敗しても自動再アップロードはしません。Kaggle 上で処理完了を確認してから `--share-only` で再試行してください。

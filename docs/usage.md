@@ -59,7 +59,7 @@ with hac.start_run(capture_logs=False) as run:
 
 | CLI コマンド | 対応 Python API / 動作 |
 |---|---|
-| `uv run hac doctor` | MLflow・Google Drive の接続と `~/.kaggle/access_token` の存在を読み取り専用で検査 |
+| `uv run hac doctor` | MLflow・Google Drive の接続と、Kaggle トークンの取得元・形式を確認 |
 | `uv run hac save RUN_ID PATH` | `hac.save_artifact(path, run_id=run_id)` でファイルかフォルダを保存 |
 | `uv run hac list RUN_ID` | `hac.list_artifacts(run_id)` で MLflow から Drive の成果物一覧を取得 |
 | `uv run hac fetch RUN_ID DEST [--name NAME]` | `hac.fetch_artifacts(run_id, dest, name=None)` で全件復元。名前を指定すると 1 件だけ復元 |
@@ -67,7 +67,7 @@ with hac.start_run(capture_logs=False) as run:
 | `uv run hac colab run ...` | コミット済みコードの Google Colab 一時 VM 実行（[colab.md](colab.md)） |
 | `hac lab submit` / `cleanup` | 研究室 Slurm GPU へのジョブ投入と検証済み作業コピーの自動回収（[lab.md](lab.md)） |
 
-`hac doctor` は [Kaggle API Token の設定](../README.md#5-kaggle-api-token-の設定各自)にある `~/.kaggle/access_token`（Windows は `%USERPROFILE%\.kaggle\access_token`）が存在しない場合に終了コード 1 を返します。ファイルの存在だけを確認し、読み取りや Kaggle との通信・認証は行いません。学習記録や成果物の取得にはこのファイルを要求しません。
+`hac doctor` は Dataset コマンドと同じ手順で [Kaggle トークン](../README.md#5-kaggle-api-token-の設定各自)を読み取ります。未設定・空・形式不正なら終了コード 1 を返します。Kaggle への通信は行わず、失効やアクセス権は確認しません。実験記録や Drive の成果物の取得には Kaggle トークンは不要です。
 
 ## 保存仕様・復旧・注意点
 

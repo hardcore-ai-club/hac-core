@@ -6,7 +6,11 @@ GitHub Actions の self-hosted runner（`lab-gpu`）から `hac lab submit` を�
 
 ## データの準備
 
-データはコンペの全ジョブで共有ストレージに再利用します。管理者が事前配置済みの場合は不要です。研究室の実行アカウントが対象データにアクセスできる場合は、`configs/datasets.toml` を push したうえで `script=@dataset` を投入します（プロジェクトに `hac-core[datasets]` が必要）。
+コンペごとに共有ストレージのデータを再利用します。管理者が事前に配置したデータを使う場合、学習ジョブに Kaggle トークンは不要です。
+
+**共有 Linux アカウントのホームに個人のトークンを置かないでください。** `chmod 600` でも同じユーザーで動く他のジョブから読み取れます。管理者に事前取得を依頼するか、取得権限のある専用の実行アカウントを使います。
+
+専用アカウントで取得する場合は、そのホームの `~/.kaggle/access_token` に API トークン値だけを 1 行で保存します。`hac-core[datasets]` と `configs/datasets.toml` を含むコミットを push し、次のジョブを投入します。公式 `kaggle` CLI や Kaggle OAuth ログインは不要です。
 
 ```bash
 gh workflow run lab-submit.yml --ref main \
@@ -14,7 +18,7 @@ gh workflow run lab-submit.yml --ref main \
   -f args_json='["--only","raw,features"]'
 ```
 
-`script=@dataset` はジョブ内で `uv run --locked hac dataset download <引数...>` を実行し、MLflow Run は作成しません。学習前に管理者が取得完了を確認します。個人の Kaggle トークンは Actions に渡しません。
+`script=@dataset` はジョブ内で `uv run --locked hac dataset download <引数...>` を実行し、MLflow Run は作成しません。学習前に管理者が取得完了を確認します。GitHub Actions に個人の認証情報を渡さないでください。
 
 ## ジョブの投入
 
@@ -55,6 +59,6 @@ MLflow でリポジトリ名の Experiment を開きます。`hac.start_run()` �
 ```bash
 # 123456789 は対象リポジトリの数値 ID に置き換える
 GITHUB_REPOSITORY_ID=123456789 uv tool run --isolated --no-config --python 3.14 \
-  --from "git+https://github.com/hardcore-ai-club/hac-core.git@f88a8c323277a09c2e860af152324d73e494573e" \
+  --from "git+https://github.com/hardcore-ai-club/hac-core.git@38597365c685d41f9e05e1df39fc56d40adbe2c2" \
   hac lab cleanup
 ```

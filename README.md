@@ -61,9 +61,11 @@ HAC_USER=your-handle
 
 ## 5. Kaggle API Token の設定（各自）
 
-各自のトークンを [Kaggle の API 設定ページ](https://www.kaggle.com/settings/api)で発行し、`~/.kaggle/access_token`（Windows は `%USERPROFILE%\.kaggle\access_token`）に保存します。配置済みなら再発行は不要です。個人のトークンは共有しないでください。
+各自で [Kaggle の API 設定ページ](https://www.kaggle.com/settings/api)からトークンを発行し、`~/.kaggle/access_token`（Windows は `%USERPROFILE%\.kaggle\access_token`）に値だけを 1 行で保存します。すでに設定済みならそのまま使えます。`.env` への記載や Kaggle OAuth ログインは不要です。
 
-`hac doctor` はファイルの有無だけを確認します。中身は読み取らず、Kaggle にも接続しません。
+個人のトークンは共有せず、Linux では `chmod 600 ~/.kaggle/access_token` で保護してください。環境変数 `KAGGLE_API_TOKEN` に値がある場合はそちらを優先します。
+
+Dataset の取得・アップロードや Colab の `--data` を使う場合は、プロジェクトに [`hac-core[datasets]`](docs/datasets.md#導入と前提ツール) を入れてください。
 
 ## 6. 接続確認
 
@@ -73,7 +75,7 @@ HAC_USER=your-handle
 uv run hac doctor
 ```
 
-3 項目がすべて `OK` なら設定完了です。Cloudflare Access を使わない場合、MLflow は `MLflow (standard): OK` と表示されます。Kaggle トークンの内容・有効性や Drive の書き込み権限は検査しません。
+3 項目がすべて `OK` なら設定完了です。Kaggle はトークンを読み取って形式を確認します。Kaggle への接続や失効の確認、Drive への書き込みは行いません。
 
 ```text
 Kaggle (token file): OK
@@ -81,9 +83,9 @@ MLflow (Cloudflare Access): OK
 Google Drive (rclone, list): OK
 ```
 
-失敗した項目に応じて次を確認してください。
+`KAGGLE_API_TOKEN` を使う場合は `Kaggle (KAGGLE_API_TOKEN): OK`、Cloudflare Access を使わない場合は `MLflow (standard): OK` と表示されます。失敗した項目に応じて次を確認してください。
 
-- Kaggle は `~/.kaggle/access_token`（Windows は `%USERPROFILE%\.kaggle\access_token`）の有無
+- Kaggle はファイル名、読み取り権限、トークン値だけが 1 行で入っているか、古い `KAGGLE_API_TOKEN` が残っていないか
 - MLflow は `.env` の場所と共通の認証情報
 - Drive は rclone の接続名、`HAC_DRIVE_FOLDER_ID`、共有権限
 

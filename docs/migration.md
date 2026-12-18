@@ -1,6 +1,8 @@
-# kaggle-template から hac-core 0.6.0 への移行ガイド
+# kaggle-template から hac-core 0.6.1 への移行ガイド
 
-`kaggle-template` と派生リポジトリの共通処理を `hac-core` に移す手順です。以下の例は [0.6.0 の実装コミット](https://github.com/hardcore-ai-club/hac-core/commit/f88a8c323277a09c2e860af152324d73e494573e) に固定しています。
+`kaggle-template` と派生リポジトリの共通処理を `hac-core` に移す手順です。以下の例は [0.6.1 の実装コミット](https://github.com/hardcore-ai-club/hac-core/commit/38597365c685d41f9e05e1df39fc56d40adbe2c2) に固定しています。
+
+**0.6.0 から更新する場合**は、`pyproject.toml` と `.github/workflows/lab-submit.yml` の hac-core の SHA を下記のものにそろえ、`uv lock` → `uv sync --locked` → `uv run hac doctor` を実行します。更新した `uv.lock` もコミットしてください。既存の `~/.kaggle/access_token` をそのまま使えます。
 
 ## 1. 削除するファイルと残す設定
 
@@ -34,7 +36,7 @@
 
 ## 2. 依存関係とロックファイルの更新
 
-`pyproject.toml` で `hac-core[datasets]` を 0.6.0 の 40 桁 SHA に固定し、直接依存していた `kagglehub>=1.0.3` を削除します。`[datasets]` はローカルでの取得・アップロード、Colab の `--data`、Slurm の `@dataset` で必要です。
+`pyproject.toml` で `hac-core[datasets]` を 0.6.1 の 40 桁 SHA に固定し、直接依存していた `kagglehub>=1.0.3` を削除します。`[datasets]` はローカルでの取得・アップロード、Colab の `--data`、Slurm の `@dataset` で必要です。
 
 ```toml
 [project]
@@ -46,7 +48,7 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-hac-core = { git = "https://github.com/hardcore-ai-club/hac-core.git", rev = "f88a8c323277a09c2e860af152324d73e494573e" }
+hac-core = { git = "https://github.com/hardcore-ai-club/hac-core.git", rev = "38597365c685d41f9e05e1df39fc56d40adbe2c2" }
 
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]
@@ -58,7 +60,7 @@ uv lock
 uv sync --locked
 ```
 
-別途、ローカル環境に公式 `kaggle` CLI `2.2.5`（`kaggle auth login`）と `google-colab-cli==0.8.1`（Colab 利用時）を用意します。
+[Kaggle トークン](../README.md#5-kaggle-api-token-の設定各自)は各自で設定します。Kaggle OAuth ログインは不要です。公式 `kaggle` CLI は [Dataset の新規作成・版更新](datasets.md)にだけ必要です。[Colab](colab.md) を使う端末には `google-colab-cli==0.8.1` を用意します。
 
 ## 3. GitHub Actions の変更
 
@@ -113,7 +115,7 @@ jobs:
         working-directory: experiment
         run: |
           uv tool run --isolated --no-config --python 3.14 \
-            --from "git+https://github.com/hardcore-ai-club/hac-core.git@f88a8c323277a09c2e860af152324d73e494573e" \
+            --from "git+https://github.com/hardcore-ai-club/hac-core.git@38597365c685d41f9e05e1df39fc56d40adbe2c2" \
             hac lab submit
 ```
 
@@ -162,7 +164,7 @@ uv run python -m unittest discover -s tests
 | 共有権限の再確認・再試行 | Web UI で手動確認 | `uv run hac dataset upload <dir> --share-only` |
 | Google Colab 実行 | `uv run python scripts/colab.py [options] <path.py> [args...]` | `uv run hac colab run [options] <path.py> [args...]` |
 | Slurm ジョブ投入 | `scripts/lab-submit.sh` | `hac lab submit` |
-| Slurm 手動掃除 | `GITHUB_REPOSITORY_ID=123456789 python3 scripts/lab-cleanup.py` | `GITHUB_REPOSITORY_ID=123456789 uv tool run --isolated --no-config --python 3.14 --from "git+https://github.com/hardcore-ai-club/hac-core.git@f88a8c323277a09c2e860af152324d73e494573e" hac lab cleanup` |
+| Slurm 手動掃除 | `GITHUB_REPOSITORY_ID=123456789 python3 scripts/lab-cleanup.py` | `GITHUB_REPOSITORY_ID=123456789 uv tool run --isolated --no-config --python 3.14 --from "git+https://github.com/hardcore-ai-club/hac-core.git@38597365c685d41f9e05e1df39fc56d40adbe2c2" hac lab cleanup` |
 
 詳細は [datasets.md](datasets.md)、[colab.md](colab.md)、[lab.md](lab.md)、[usage.md](usage.md) を参照してください。
 
@@ -172,5 +174,5 @@ uv run python -m unittest discover -s tests
 - 移行前に古い `outputs/.saved` を生成した既存ジョブのフォルダは `hac lab cleanup` の自動削除対象外のため、必要に応じて管理者が手動で確認・削除してください。
 - 実環境での初回確認が必要な未検証事項は次のとおりです。
   - self-hosted runner（`lab-gpu`）上での Python 3.14 指定 `uv tool run ... hac lab submit` / `hac lab cleanup` の動作、および実ジョブ完了後の `repo/outputs` SHA-256 照合による自動回収
-  - 実 Kaggle サービスに対する `hac dataset upload`（新規 Private 作成、`-m` 版追加、Group `hardcore-ai-club` `READER` 付与・既存権限維持、`--share-only` 再試行）と `hac dataset download`（公式 `kaggle` CLI 2.2.5 の OAuth 連携）
-  - 実 Google Colab VM 上での `hac colab run`（`--data`・`--hac` 併用を含む）
+  - 実 Kaggle サービスへの Private Dataset の新規作成・版追加・Group 共有と、権限が必要なデータの取得。公開 Dataset は標準ファイルと短期トークンの両方で取得を確認済み
+  - 実 Google Colab VM 上での `hac colab run`（`--data` と `--hac` の併用を含む）
