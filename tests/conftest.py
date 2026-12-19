@@ -22,4 +22,4 @@ def isolated(monkeypatch, tmp_path):
     monkeypatch.setattr(auth, "_access", None)
     monkeypatch.setattr(utils, "_tracking_uri", None)
     monkeypatch.setattr(fluent, "_active_experiment_id", None)
-    monkeypatch.setattr(drive, "_run", lambda *a, **kw: pytest.fail("Unexpected rclone command"))
+    monkeypatch.setattr(drive, "build", lambda *a, **kw: pytest.fail("Unexpected Drive API"))

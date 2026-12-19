@@ -37,6 +37,7 @@ def _configure(values) -> Settings:
 
 def colab_env() -> dict[str, str]:
     env = _connection(_read_env())
+    env.pop("HAC_RCLONE_REMOTE")
     if not all(env.values()):
         raise ValueError("Colab --hac requires Cloudflare Access, HAC_USER and Drive settings.")
     return env

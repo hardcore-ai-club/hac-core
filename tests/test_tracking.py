@@ -237,7 +237,6 @@ def test_colab_only_forwards_validated_settings(monkeypatch):
     assert colab_env() == {
         "HAC_USER": "override",
         "HAC_DRIVE_FOLDER_ID": "file-folder",
-        "HAC_RCLONE_REMOTE": "file-remote",
         "MLFLOW_TRACKING_URI": URI,
         "CF_ACCESS_CLIENT_ID": "file-id",
         "CF_ACCESS_CLIENT_SECRET": "file-secret",

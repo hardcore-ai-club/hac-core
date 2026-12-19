@@ -1,7 +1,6 @@
 """Run a committed experiment on a temporary Google Colab runtime."""
 
 import argparse
-import configparser
 import io
 import json
 import os
@@ -44,37 +43,10 @@ def command(argv, label, *, capture=False, check=True, **kwargs):
 
 
 def credentials():
+    from .drive_auth import export_credentials
+
     env = tracking.colab_env()
-    remote = env["HAC_RCLONE_REMOTE"]
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", remote):
-        raise ValueError("Invalid HAC_RCLONE_REMOTE")
-    config = command(
-        ["rclone", "config", "show", remote, "--ask-password=false"],
-        "Reading rclone configuration",
-        capture=True,
-        stderr=subprocess.DEVNULL,
-        text=True,
-    ).stdout
-    parser = configparser.ConfigParser(interpolation=None)
-    try:
-        parser.read_string(config)
-    except configparser.Error:
-        raise ValueError("Invalid rclone configuration") from None
-    parser.defaults().clear()
-    if not parser.has_section(remote):
-        raise ValueError("Configure a Google Drive OAuth remote in rclone")
-    selected = parser[remote]
-    if selected.get("type") != "drive" or not selected.get("token"):
-        raise ValueError("Configure a Google Drive OAuth remote in rclone")
-    filtered = configparser.ConfigParser(interpolation=None)
-    filtered[remote] = {
-        key: selected[key]
-        for key in ("type", "token", "client_id", "client_secret", "team_drive")
-        if key in selected
-    }
-    output = io.StringIO()
-    filtered.write(output)
-    return {"env": env, "rclone": output.getvalue()}
+    return {"env": env, "drive_credentials": export_credentials()}
 
 
 def project_archive(commit, script):

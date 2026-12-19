@@ -12,6 +12,8 @@ rclone.conf*
 *.pem
 *.key
 credentials*.json
+drive.json
+client_secret*.json
 kaggle.json
 access_token*
 mlruns/

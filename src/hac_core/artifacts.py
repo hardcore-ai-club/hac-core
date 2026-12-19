@@ -19,6 +19,7 @@ _DIRECTORY = "hac.drive.directory.v1."
 _MANIFEST = ".hac-manifest.json"
 _CREDENTIALS = {
     "kaggle.json",
+    "drive.json",
     "service-account.json",
     "application_default_credentials.json",
     "id_rsa",
@@ -239,7 +240,7 @@ def save_artifact(path: str | Path, *, run_id: str | None = None) -> dict:
     """Upload a file or directory and register it only after all transfers succeed."""
     path = Path(path)
     _validate_name(path.name)
-    # rclone cleans '..' lexically, which can select a different file after a symlink.
+    # Normalizing '..' lexically, which can select a different file after a symlink.
     path = path.parent.resolve(strict=True) / path.name
     with receipts.recording(path) as record:
         reference, entries = _save(path, run_id)

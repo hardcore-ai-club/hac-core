@@ -4,11 +4,11 @@ build-backend = "uv_build"
 
 [project]
 name = "hac-core"
-version = "0.6.1"
+version = "0.7.0"
 description = "MLflow tracking and direct Google Drive artifact sharing for Hardcore AI Club"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["mlflow-skinny>=3.16.1,<4", "python-dotenv>=1.0"]
+dependencies = ["mlflow-skinny>=3.16.1,<4", "python-dotenv>=1.0", "google-api-python-client>=2.160,<3", "google-auth-oauthlib>=1.2,<2"]
 
 [project.optional-dependencies]
 datasets = ["kagglehub>=1.0.3", "kagglesdk==0.1.38"]

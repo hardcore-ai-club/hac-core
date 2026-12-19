@@ -51,7 +51,7 @@ def _doctor() -> int:
     if not settings.folder_id:
         raise ValueError("Set HAC_DRIVE_FOLDER_ID to the shared folder ID.")
     drive.probe(settings.remote, settings.folder_id)
-    print("Google Drive (rclone, list): OK")
+    print("Google Drive (API v3): OK")
     return status
 
 
@@ -59,6 +59,15 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="hac")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor", help="Check environment and read access")
+    auth = commands.add_parser("drive", help="Configure Drive OAuth").add_subparsers(
+        dest="action", required=True
+    )
+    login = auth.add_parser("login")
+    login.add_argument("--client", type=Path, required=True)
+    migrate = auth.add_parser("import-rclone")
+    migrate.add_argument("--remote")
+    for command in (login, migrate):
+        command.add_argument("--force", action="store_true")
     save = commands.add_parser("save", help="Upload a file or directory to Drive for a run")
     save.add_argument("run_id")
     save.add_argument("path")
@@ -96,6 +105,12 @@ def main(argv=None) -> int:
     try:
         if args.command == "doctor":
             return _doctor()
+        if args.command == "drive":
+            from .drive_auth import setup
+
+            setup(args)
+            print("Drive OAuth refresh verified. Run hac doctor to check folder access.")
+            return 0
         if args.command == "list":
             print(json.dumps(list_artifacts(args.run_id)))
         elif args.command == "save":

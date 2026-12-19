@@ -14,39 +14,25 @@ from hac_core.cli import main
 
 @pytest.fixture
 def fake_drive(isolated, monkeypatch):
-    # Real MLflow store with an in-memory replacement for the rclone subprocess.
     stored = {}
     transfers = []
 
-    def rclone(command, *args, **kwargs):
-        if command == "listremotes":
-            return '[{"name":"gdrive","type":"drive"}]'
-        if command == "lsjson":
-            return json.dumps(
-                [
-                    {
-                        "Name": key.rsplit("/", 1)[1],
-                        "Size": len(data),
-                        "ID": file_id,
-                        "Hashes": {"sha256": hashlib.sha256(data).hexdigest()},
-                        "IsDir": False,
-                    }
-                    for key, (file_id, data) in stored.items()
-                    if key.rpartition("/")[0] == args[-1]
-                ]
-            )
-        if command == "copyto":
-            source, key = args[-2:]
-            assert key not in stored
-            stored[key] = (f"id{len(stored)}", Path(source).read_bytes())
-            transfers.append(Path(source))
-            return ""
-        assert command == "backend" and args[0] == "copyid"
-        file_id, target = args[-2:]
-        Path(target).write_bytes(next(data for key, data in stored.values() if key == file_id))
-        return ""
+    def upload(remote, folder, directory, path, size, sha256, *, expected_id=None):
+        key = f"{folder}/{directory}/{path.name}"
+        if key not in stored:
+            assert expected_id is None
+            stored[key] = (f"id{len(stored)}", path.read_bytes())
+            transfers.append(path)
+        file_id, data = stored[key]
+        assert expected_id is None or file_id == expected_id
+        assert len(data) == size and hashlib.sha256(data).hexdigest() == sha256
+        return file_id
 
-    monkeypatch.setattr(drive, "_run", rclone)
+    def download(remote, file_id, target):
+        target.write_bytes(next(data for key, data in stored.values() if key == file_id))
+
+    monkeypatch.setattr(drive, "upload", upload)
+    monkeypatch.setattr(drive, "download", download)
     return SimpleNamespace(stored=stored, transfers=transfers)
 
 
@@ -63,7 +49,7 @@ def test_round_trip_and_recovery(fake_drive, monkeypatch, capsys):
         mlflow.log_artifact(str(config))
         ref = hac.save_artifact(weights)
         assert ref["sha256"] == hashlib.sha256(b"weights").hexdigest()
-        key = f"gdrive,root_folder_id=shared:demo/{run_id}/{ref['sha256']}/model.bin"
+        key = f"shared/demo/{run_id}/{ref['sha256']}/model.bin"
         assert stored[key] == (ref["file_id"], b"weights")
 
     client = mlflow.MlflowClient()
@@ -140,7 +126,7 @@ def test_directory_round_trip_and_retry(fake_drive, capsys):
         ref = hac.save_artifact(source)
 
     prefix = next(iter(fake_drive.stored)).split("/bundle/")[0]
-    assert prefix.startswith(f"gdrive,root_folder_id=shared:Directory Experiment/{run_id}/")
+    assert prefix.startswith(f"shared/Directory Experiment/{run_id}/")
     assert len(prefix.rsplit("/", 1)[1]) == 64
     manifest_id, manifest = fake_drive.stored[f"{prefix}/.hac-manifest.json"]
     assert ref["type"] == "directory"
@@ -200,15 +186,15 @@ def test_directory_upload_failure_is_unregistered(fake_drive, monkeypatch, capsy
     (source / "a").write_bytes(b"data")
     with hac.start_run("demo") as run:
         run_id = run.info.run_id
-    rclone = drive._run
+    upload = drive.upload
 
-    def fail_manifest(command, *args, **kwargs):
-        if command == "copyto" and args[-1].endswith("/.hac-manifest.json"):
+    def fail_manifest(*args, **kwargs):
+        if args[3].name == ".hac-manifest.json":
             raise OSError("simulated upload failure")
-        return rclone(command, *args, **kwargs)
+        return upload(*args, **kwargs)
 
     with monkeypatch.context() as patch:
-        patch.setattr(drive, "_run", fail_manifest)
+        patch.setattr(drive, "upload", fail_manifest)
         assert main(["save", run_id, str(source)]) == 1
     assert hac.list_artifacts(run_id) == []
     assert not [
@@ -232,7 +218,7 @@ def test_legacy_file_reference(fake_drive):
     ref = {"name": source.name, "size_bytes": len(data), "file_id": "legacy", "sha256": digest}
     with hac.start_run("demo") as run:
         run_id = run.info.run_id
-    key = f"gdrive,root_folder_id=shared:{run_id}/{digest}/{source.name}"
+    key = f"shared/{run_id}/{digest}/{source.name}"
     fake_drive.stored[key] = ("legacy", data)
     mlflow.MlflowClient().set_tag(run_id, "hac.drive.v1.legacy", json.dumps(ref))
     assert hac.list_artifacts(run_id) == [ref]

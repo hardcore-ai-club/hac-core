@@ -77,7 +77,16 @@ def test_launcher(monkeypatch, capsys, failure):
         return subprocess.CompletedProcess(argv, status, stdout)
 
     monkeypatch.setattr(colab.metadata, "experiment_name", lambda: "example", raising=False)
-    monkeypatch.setattr(colab, "credentials", lambda: {"env": {"KEY": "dummy-secret"}})
+    drive_credentials = {
+        "client_id": "client",
+        "client_secret": "dummy-drive-secret",
+        "refresh_token": "dummy-refresh-token",
+    }
+    monkeypatch.setattr(
+        colab,
+        "credentials",
+        lambda: {"env": {"KEY": "dummy-secret"}, "drive_credentials": drive_credentials},
+    )
     monkeypatch.setattr(subprocess, "run", run)
     args = argparse.Namespace(gpu=None, auth="adc", hac=True, data=None, script=SCRIPT, args=ARGS)
     if failure in ("new", "archive"):
@@ -96,6 +105,8 @@ def test_launcher(monkeypatch, capsys, failure):
     assert len({argv[5] for _, argv, _ in calls}) == 1
     for step, argv, stdin in calls:
         assert "dummy-secret" not in str(argv)
+        assert "dummy-drive-secret" not in str(argv)
+        assert "dummy-refresh-token" not in str(argv)
         if step == "archive":
             assert stdin == archive
         if step == "train":
@@ -103,30 +114,24 @@ def test_launcher(monkeypatch, capsys, failure):
             assert "kaggle_token" not in json.loads(stdin)
             assert json.loads(stdin)["argv"] == [SCRIPT.as_posix(), *ARGS]
             assert json.loads(stdin)["env"] == {"KEY": "dummy-secret"}
+            assert json.loads(stdin)["drive_credentials"] == drive_credentials
     logs = capsys.readouterr()
     assert "dummy-secret" not in logs.out + logs.err
+    assert "dummy-drive-secret" not in logs.out + logs.err
+    assert "dummy-refresh-token" not in logs.out + logs.err
     assert ("colab sessions" in logs.err) == (failure == "stop")
 
 
-def test_credentials_only_forward_selected_drive(monkeypatch):
-    monkeypatch.setattr(
-        colab.tracking, "colab_env", lambda: {"HAC_RCLONE_REMOTE": "selected"}, raising=False
-    )
-    config = (
-        "[selected]\ntype = drive\ntoken = dummy-token\nclient_id = client\n"
-        "service_account_file = private.json\n[other]\ntoken = other-token\n"
-    )
-    monkeypatch.setattr(colab, "command", lambda *a, **kw: argparse.Namespace(stdout=config))
-    assert colab.credentials()["rclone"].splitlines() == [
-        "[selected]",
-        "type = drive",
-        "token = dummy-token",
-        "client_id = client",
-        "",
-    ]
+def test_credentials_only_forward_oauth_fields(monkeypatch, tmp_path):
+    monkeypatch.setattr(colab.tracking, "colab_env", dict)
+    credentials = {"client_id": "client", "client_secret": "secret", "refresh_token": "token"}
+    path = tmp_path / "drive.json"
+    path.write_text(json.dumps({**credentials, "token": "stale", "extra": "unrelated"}))
+    monkeypatch.setenv("HAC_DRIVE_CREDENTIALS", str(path))
+    assert colab.credentials()["drive_credentials"] == credentials
 
 
-def test_bootstrap_keeps_kaggle_token_out_of_training(monkeypatch, tmp_path):
+def test_bootstrap_keeps_kaggle_token_out_of_training(monkeypatch):
     monkeypatch.setenv("KAGGLE_API_TOKEN", "ambient")
     monkeypatch.setenv("KAGGLE_API_V1_TOKEN", "ambient-file")
     payload = {
@@ -135,13 +140,16 @@ def test_bootstrap_keeps_kaggle_token_out_of_training(monkeypatch, tmp_path):
         "data": "raw",
         "kaggle_token": "dummy-kaggle",
         "env": {"CF_ACCESS_CLIENT_SECRET": "dummy-secret"},
-        "rclone": "[selected]\ntype = drive\ntoken = dummy-token\n",
+        "drive_credentials": {
+            "client_id": "client",
+            "client_secret": "dummy-drive-secret",
+            "refresh_token": "dummy-refresh-token",
+        },
         "argv": [SCRIPT.as_posix(), *ARGS],
     }
     monkeypatch.setattr(_colab_run.sys, "stdin", io.StringIO(json.dumps(payload)))
     monkeypatch.setattr(os, "chdir", lambda path: None)
-    monkeypatch.setattr(_colab_run, "install_rclone", lambda directory: None)
-    monkeypatch.setattr(_colab_run.tempfile, "tempdir", str(tmp_path))
+    credential_files = []
     calls = []
 
     def run(argv, **kwargs):
@@ -157,8 +165,10 @@ def test_bootstrap_keeps_kaggle_token_out_of_training(monkeypatch, tmp_path):
             else:
                 assert "KAGGLE_API_TOKEN" not in env
                 assert env["CF_ACCESS_CLIENT_SECRET"] == "dummy-secret"
-                config = Path(env["RCLONE_CONFIG"])
-                assert config.read_text() == payload["rclone"]
+                config = Path(env["HAC_DRIVE_CREDENTIALS"])
+                credential_files.append(config)
+                assert config.parent.parent == Path("/tmp")
+                assert json.loads(config.read_text()) == payload["drive_credentials"]
                 assert config.stat().st_mode & 0o777 == 0o600
                 return subprocess.CompletedProcess(argv, 12)
         return subprocess.CompletedProcess(argv, 0)
@@ -169,7 +179,8 @@ def test_bootstrap_keeps_kaggle_token_out_of_training(monkeypatch, tmp_path):
         [".venv/bin/hac", "dataset", "download", "--only", "raw"],
         [".venv/bin/python", "-u", "--", SCRIPT.as_posix(), *ARGS],
     ]
-    assert not list(tmp_path.iterdir())
+    assert len(credential_files) == 1
+    assert not credential_files[0].parent.exists()
 
 
 @pytest.mark.skipif(not hasattr(signal, "pthread_sigmask"), reason="POSIX signals required")

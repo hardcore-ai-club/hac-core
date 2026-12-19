@@ -13,7 +13,7 @@ import mlflow
 _LIMIT = 1024 * 1024
 _REDACTED = "[REDACTED]"
 _SENSITIVE = {"CF_ACCESS_CLIENT_ID", "HAC_DRIVE_FOLDER_ID", "MLFLOW_TRACKING_URI", "KAGGLE_KEY"}
-# Include quoted dictionary keys, HTTP headers and rclone's JSON token line.
+# Include quoted dictionary keys, HTTP headers and JSON OAuth tokens.
 _CREDENTIAL = re.compile(
     r"""(?ix)
     (?: (?:authorization|cookie|client[-_]id|token|secret|password|signature|
