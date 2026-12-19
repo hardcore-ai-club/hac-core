@@ -40,17 +40,16 @@ uv run hac colab run --gpu A100 --data raw,features --hac experiments/261218_bas
 | `--gpu T4\|L4\|G4\|A100\|H100` | 使用する GPU（省略時は CPU。CPU も計算資源を消費） |
 | `--data all\|raw,features` | VM 内で取得するデータグループ（省略時は Kaggle に接続しない） |
 | `--auth oauth2\|adc` | Google Colab CLI の認証方式（既定は `oauth2`） |
-| `--hac` | MLflow・Cloudflare Access・Google Drive（rclone）の認証情報を VM に渡す |
+| `--hac` | MLflow・Cloudflare Access・Google Driveの認証情報を VM に渡す |
 | `<path.py> [引数...]` | リポジトリルートからの相対 `.py` パス（`HEAD` の通常ファイル）と引数 |
 
 - `--data` を使うには、プロジェクトに `hac-core[datasets]` を含め、ローカルに Kaggle API トークン（`~/.kaggle/access_token` に値のみ 1 行、または明示的な `KAGGLE_API_TOKEN`）を用意します。公式 `kaggle` CLI や別途の Kaggle OAuth ログインは不要です。VM 起動前に `HEAD` の `configs/datasets.toml` を検証します。
-- `--hac` を付けた場合のみ、HTTPS の `MLFLOW_TRACKING_URI`、`CF_ACCESS_CLIENT_ID`、`CF_ACCESS_CLIENT_SECRET`、`HAC_USER`、`HAC_DRIVE_FOLDER_ID`、および rclone の Google Drive OAuth リモート（`type = drive` と `token`）が必須です。`HAC_RCLONE_REMOTE` は省略できます（既定 `gdrive`）。データ取得だけなら `--hac` は不要です。
+- `--hac` を付けた場合のみ、HTTPS の `MLFLOW_TRACKING_URI`、`CF_ACCESS_CLIENT_ID`、`CF_ACCESS_CLIENT_SECRET`、`HAC_USER`、`HAC_DRIVE_FOLDER_ID`、および手元で[認証](../README.md#4-google-drive-の認証各自)した `drive.json` が必須です。データ取得だけなら `--hac` は不要です。
 
 ## 認証情報とランタイムの扱い
 
-- `--hac` では個人の Google Drive OAuth 更新トークンも VM に渡るため、信頼済みのコミットだけを実行してください。
+- `--hac` では個人の Google Drive 更新トークンを含む必要最小限の認証情報を SSH の標準入力で VM に送るため、信頼済みのコミットだけを実行してください。
 - 使い捨ての ed25519 SSH 鍵と標準入力を使い、VM 内の `/content/project` で `uv sync --locked` を実行します。`HAC_EXPERIMENT` と `HAC_COMMIT` が自動設定されるため、`.git` がない環境でも `hac.start_run()` が Experiment 名と Git コミットを記録します（[利用ガイド](usage.md)）。
 - `--data` 指定時だけ、VM 起動前に公式 SDK で最長 6 時間の短期トークンを発行します。発行できない場合は起動を中止します。手元の Kaggle トークンは転送しません。
 - 短期トークンは SSH の標準入力で送り、VM 内の `hac dataset download` にだけ `KAGGLE_API_TOKEN` として渡します。学習プロセスには引き継ぎません。読み取り専用の保証はないため、信頼できるコードでのみ使ってください。
-- `--hac` 指定時は選択した Drive リモート設定だけを権限 600 の一時ファイルへ配置し、チェックサム検証済みの rclone を一時ディレクトリに展開します。
 - 終了時（失敗・中断を含む）は VM を自動停止するため、未保存の出力は消えます。強制終了や通信断で停止に失敗した場合は `colab sessions` を確認し、自分のセッションだけ `colab stop -s <name>` で止めます。

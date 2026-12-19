@@ -7,7 +7,7 @@ Hardcore AI Club の実験を MLflow に記録し、大容量ファイルを Goo
 
 ## 1. 必要なツールを入れる
 
-Windows / Linux で [uv](https://docs.astral.sh/uv/getting-started/installation/)、[Git](https://git-scm.com/downloads)、[rclone 1.70.3 以上](https://rclone.org/install/) をインストールします。開発・新規プロジェクトでは Python 3.14 を基準としており、uv で用意できます（3.11 以上に対応）。
+Windows / Linux で [uv](https://docs.astral.sh/uv/getting-started/installation/)、[Git](https://git-scm.com/downloads) をインストールします。開発・新規プロジェクトでは Python 3.14 を基準としており、uv で用意できます（3.11 以上に対応）。
 
 ## 2. プロジェクトへの導入
 
@@ -48,16 +48,41 @@ CF_ACCESS_CLIENT_ID=your-cloudflare-client-id.access
 CF_ACCESS_CLIENT_SECRET=your-cloudflare-client-secret
 HAC_DRIVE_FOLDER_ID=your_google_drive_folder_id
 
-# 各自で設定（省略時は順に gdrive、OS のユーザー名）
-HAC_RCLONE_REMOTE=gdrive
+# 各自で設定（省略時はOS のユーザー名）
 HAC_USER=your-handle
 ```
 
-プロジェクト内の `.env` は読み込みません。環境変数が優先されるため、MLflow の HTTPS URL と Cloudflare の ID・シークレットは同じ設定元にそろえます。`.env`、`rclone.conf`、個人の Kaggle API Token はコミットしたり共有フォルダに置いたりしないでください。
+プロジェクト内の `.env` は読み込みません。環境変数が優先されるため、MLflow の HTTPS URL と Cloudflare の ID・シークレットは同じ設定元にそろえます。`.env`、OAuth クライアント JSON、`drive.json`、個人の Kaggle API Token はコミットしたり共有フォルダに置いたりしないでください。
 
-## 4. Google Drive の rclone 設定（各自）
+## 4. Google Drive の認証（各自）
 
-各自で Google Drive 用の rclone 接続を準備してください。接続名が `gdrive` 以外なら、末尾の `:` を除いて `HAC_RCLONE_REMOTE` に指定します。
+0.7.0 以降はローカル・Colab・Slurm ともに `google-api-python-client` で Google Drive API v3 を直接呼び出します。通常の実行に rclone は不要です。
+
+1. [Google Cloud](https://console.cloud.google.com/) で Google Drive API を有効にし、OAuth 同意画面を設定します。外部向けのテスト中は自分をテストユーザーに追加します。
+2. OAuth クライアントを「デスクトップ アプリ」で作成し、JSON をプロジェクト外に保存します。
+3. ブラウザを使える端末で次のパスを置き換えて実行し、共有フォルダを使えるアカウントで許可します。認証結果は同じ端末の `localhost` に戻ります。
+
+```bash
+uv run hac drive login --client /path/to/client_secret.json
+```
+
+[要求する権限](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)は `https://www.googleapis.com/auth/drive` で、共有フォルダ以外のファイルにも及びます。外部向けアプリの公開ステータスが「テスト」の場合、[更新トークンは 7 日で失効します](https://developers.google.com/identity/protocols/oauth2#expiration)。
+
+### 既存の rclone 設定から移行する場合
+
+独自の `client_id`・`client_secret` と `refresh_token` が設定済みの Drive 接続なら、ログインの代わりにローカルの rclone CLI から一度だけ取り込めます。rclone 標準のクライアントを使っている場合は上記の手順でログインしてください。
+
+```bash
+uv run hac drive import-rclone
+```
+
+接続名は `--remote NAME`、`HAC_RCLONE_REMOTE`、`gdrive` の順で決まります。取り込み時はトークンの更新に成功してから保存します。
+
+### 認証情報の保存先
+
+どちらの方法でも更新トークンを含む個人用の認証情報（authorized user JSON）を `~/.config/hac-core/drive.json` に保存します。保存先・読み込み先は環境変数 `HAC_DRIVE_CREDENTIALS` に絶対パスを指定して変更できます。既存ファイルを上書きする場合だけコマンドに `--force` を付けます。
+
+ブラウザのない自分専用の端末には、生成した `drive.json` を SSH などで安全にコピーし、Linux では `chmod 600 ~/.config/hac-core/drive.json` で保護してください。共有アカウントには個人の認証情報を置かないでください。
 
 ## 5. Kaggle API Token の設定（各自）
 
@@ -80,14 +105,14 @@ uv run hac doctor
 ```text
 Kaggle (token file): OK
 MLflow (Cloudflare Access): OK
-Google Drive (rclone, list): OK
+Google Drive (API v3): OK
 ```
 
 `KAGGLE_API_TOKEN` を使う場合は `Kaggle (KAGGLE_API_TOKEN): OK`、Cloudflare Access を使わない場合は `MLflow (standard): OK` と表示されます。失敗した項目に応じて次を確認してください。
 
 - Kaggle はファイル名、読み取り権限、トークン値だけが 1 行で入っているか、古い `KAGGLE_API_TOKEN` が残っていないか
 - MLflow は `.env` の場所と共通の認証情報
-- Drive は rclone の接続名、`HAC_DRIVE_FOLDER_ID`、共有権限
+- Drive は `drive.json` の場所と有効性、`HAC_DRIVE_FOLDER_ID`、共有権限
 
 `hac-core` 0.3.0 以降では、`with hac.start_run(...)` 内の標準出力・標準エラーを終了時に MLflow の `logs/console.log` へ自動保存します。実験の記録、ログ保存の無効化、Run ID からの復元は[利用ガイド](docs/usage.md)を参照してください。
 

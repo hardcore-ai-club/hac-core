@@ -4,6 +4,8 @@ GitHub Actions の self-hosted runner（`lab-gpu`）から `hac lab submit` を�
 
 `hac lab submit` と `hac lab cleanup` はどちらも引数を取りません。Private リポジトリの `.github/workflows/lab-submit.yml` から、`experiment` を作業ディレクトリ・`persist-credentials: false` にして、信頼した 40 桁コミット SHA 固定の `uv tool run` で呼び出します。ワークフローの具体例は [移行ガイド](migration.md#3-github-actions-の変更) を参照してください。
 
+Drive に保存する場合は、管理者が実行アカウント用の [Drive 認証情報](../README.md#4-google-drive-の認証各自)を実行環境に用意します。
+
 ## データの準備
 
 コンペごとに共有ストレージのデータを再利用します。管理者が事前に配置したデータを使う場合、学習ジョブに Kaggle トークンは不要です。
@@ -59,6 +61,6 @@ MLflow でリポジトリ名の Experiment を開きます。`hac.start_run()` �
 ```bash
 # 123456789 は対象リポジトリの数値 ID に置き換える
 GITHUB_REPOSITORY_ID=123456789 uv tool run --isolated --no-config --python 3.14 \
-  --from "git+https://github.com/hardcore-ai-club/hac-core.git@38597365c685d41f9e05e1df39fc56d40adbe2c2" \
+  --from "git+https://github.com/hardcore-ai-club/hac-core.git@3427cd90db7716a644c8705876c709803f76888f" \
   hac lab cleanup
 ```

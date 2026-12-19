@@ -1,8 +1,10 @@
-# kaggle-template から hac-core 0.6.1 への移行ガイド
+# kaggle-template から hac-core 0.7.0 への移行ガイド
 
-`kaggle-template` と派生リポジトリの共通処理を `hac-core` に移す手順です。以下の例は [0.6.1 の実装コミット](https://github.com/hardcore-ai-club/hac-core/commit/38597365c685d41f9e05e1df39fc56d40adbe2c2) に固定しています。
+`kaggle-template` と派生リポジトリの共通処理を `hac-core` に移す手順です。以下の例は [0.7.0 の実装コミット](https://github.com/hardcore-ai-club/hac-core/commit/3427cd90db7716a644c8705876c709803f76888f) に固定しています。
 
-**0.6.0 から更新する場合**は、`pyproject.toml` と `.github/workflows/lab-submit.yml` の hac-core の SHA を下記のものにそろえ、`uv lock` → `uv sync --locked` → `uv run hac doctor` を実行します。更新した `uv.lock` もコミットしてください。既存の `~/.kaggle/access_token` をそのまま使えます。
+**0.6.x から更新する場合**は、`pyproject.toml` と `.github/workflows/lab-submit.yml` の SHA をそろえ、`uv lock` と `uv sync --locked` を実行します。更新した `uv.lock` もコミットしてください。
+
+Drive は API v3 に移行しました。各自で [Drive の認証](../README.md#4-google-drive-の認証各自)を済ませ、`uv run hac doctor` で確認します。既存の rclone 設定を取り込む場合は `uv run hac drive import-rclone` を使います。`HAC_DRIVE_FOLDER_ID` と `~/.kaggle/access_token` はそのまま使えます。
 
 ## 1. 削除するファイルと残す設定
 
@@ -36,7 +38,7 @@
 
 ## 2. 依存関係とロックファイルの更新
 
-`pyproject.toml` で `hac-core[datasets]` を 0.6.1 の 40 桁 SHA に固定し、直接依存していた `kagglehub>=1.0.3` を削除します。`[datasets]` はローカルでの取得・アップロード、Colab の `--data`、Slurm の `@dataset` で必要です。
+`pyproject.toml` で `hac-core[datasets]` を 0.7.0 の 40 桁 SHA に固定し、直接依存していた `kagglehub>=1.0.3` を削除します。`[datasets]` はローカルでの取得・アップロード、Colab の `--data`、Slurm の `@dataset` で必要です。
 
 ```toml
 [project]
@@ -48,7 +50,7 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-hac-core = { git = "https://github.com/hardcore-ai-club/hac-core.git", rev = "38597365c685d41f9e05e1df39fc56d40adbe2c2" }
+hac-core = { git = "https://github.com/hardcore-ai-club/hac-core.git", rev = "3427cd90db7716a644c8705876c709803f76888f" }
 
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]
@@ -115,7 +117,7 @@ jobs:
         working-directory: experiment
         run: |
           uv tool run --isolated --no-config --python 3.14 \
-            --from "git+https://github.com/hardcore-ai-club/hac-core.git@38597365c685d41f9e05e1df39fc56d40adbe2c2" \
+            --from "git+https://github.com/hardcore-ai-club/hac-core.git@3427cd90db7716a644c8705876c709803f76888f" \
             hac lab submit
 ```
 
@@ -164,7 +166,7 @@ uv run python -m unittest discover -s tests
 | 共有権限の再確認・再試行 | Web UI で手動確認 | `uv run hac dataset upload <dir> --share-only` |
 | Google Colab 実行 | `uv run python scripts/colab.py [options] <path.py> [args...]` | `uv run hac colab run [options] <path.py> [args...]` |
 | Slurm ジョブ投入 | `scripts/lab-submit.sh` | `hac lab submit` |
-| Slurm 手動掃除 | `GITHUB_REPOSITORY_ID=123456789 python3 scripts/lab-cleanup.py` | `GITHUB_REPOSITORY_ID=123456789 uv tool run --isolated --no-config --python 3.14 --from "git+https://github.com/hardcore-ai-club/hac-core.git@38597365c685d41f9e05e1df39fc56d40adbe2c2" hac lab cleanup` |
+| Slurm 手動掃除 | `GITHUB_REPOSITORY_ID=123456789 python3 scripts/lab-cleanup.py` | `GITHUB_REPOSITORY_ID=123456789 uv tool run --isolated --no-config --python 3.14 --from "git+https://github.com/hardcore-ai-club/hac-core.git@3427cd90db7716a644c8705876c709803f76888f" hac lab cleanup` |
 
 詳細は [datasets.md](datasets.md)、[colab.md](colab.md)、[lab.md](lab.md)、[usage.md](usage.md) を参照してください。
 

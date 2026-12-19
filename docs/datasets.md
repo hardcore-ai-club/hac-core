@@ -11,14 +11,14 @@
 
 ## 導入と前提ツール
 
-Dataset の取得・アップロードには `hac-core[datasets]`（`kagglehub` と `kagglesdk==0.1.38`）が必要です。`pyproject.toml` では信頼できる 0.6.1 の 40 桁コミット SHA に固定します。
+Dataset の取得・アップロードには `hac-core[datasets]`（`kagglehub` と `kagglesdk==0.1.38`）が必要です。`pyproject.toml` で 0.7.0 の実装コミットを固定します。
 
 ```toml
 [project]
 dependencies = ["hac-core[datasets]"]
 
 [tool.uv.sources]
-hac-core = { git = "https://github.com/hardcore-ai-club/hac-core.git", rev = "38597365c685d41f9e05e1df39fc56d40adbe2c2" }
+hac-core = { git = "https://github.com/hardcore-ai-club/hac-core.git", rev = "3427cd90db7716a644c8705876c709803f76888f" }
 ```
 
 認証には `~/.kaggle/access_token`（Windows は `%USERPROFILE%\.kaggle\access_token`）に保存した個人の API トークン値（1 行のみ）を使います。`.env` への記載や別途の Kaggle OAuth ログインは不要で、個人のトークンはチーム内で共有しないでください。明示的な環境変数 `KAGGLE_API_TOKEN`（値のみ。空は無視）がある場合は公式 CLI と同様に優先します。
